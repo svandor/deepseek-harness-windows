@@ -108,3 +108,27 @@ node --test plugins\dsh-ftp-deploy\test\*.test.mjs
   `~\.dsh\profiles\web\cordis.patch.yml` `- insert:` bejegyzésével töltődik).
 - **Kliens** (fül + gomb): panel-újratöltés (a bundle kiszolgálása kérésre megy).
 - Ellenőrzés: `pwsh -NoProfile -File plugins\dsh-ftp-deploy\install.ps1 -Check`.
+
+## 9. A Git panelben látszó „FTP deploy” blokk — mit mutat
+
+A Git panel (`dsh-ui-extras`) két külön dolgot rajzol egymás alá, és ezt 2026-11-29
+előtt semmi nem mondta ki:
+
+1. **Repó-lista** — a munkaterületen talált MINDEN git-repó, a saját ágával és
+   commitjaival. Egy beágyazott repó (pl. egy harmadik féltől klónozott könyvtár a
+   `tools\` alatt) is ide kerül: ilyenkor a sor **„beágyazott repo”** jelvényt és
+   magyarázatot kap (eredet, sekély másolat, gitlink), mert a Commit/Push/Kiadás
+   gombok a munkaterület SAJÁT repójára vonatkoznak. A jelvényhez a host adja a
+   `role`/`originLabel`/`shallow`/`gitlink` mezőket (`lib/repo-meta.js`); régi
+   hostnál a felület a gyökér-útvonal összevetésével is felismeri a beágyazottságot.
+2. **FTP deploy blokk** — a kiválasztott profil állapota: hova tölt (host, távoli
+   gyökér), mennyi fájl megy fel / törlődik, és **melyik commit van fent**
+   (`lastDeploySha`, ami a `state\ftp-profiles.json`-ban él). Ez NEM a repók
+   commit-listája, és nem is „deploy-előzmény”: egy commit-sor a fölötte lévő
+   listából származik, a deploy csak a profil `lastDeploySha` mezőjét ismeri.
+
+A commit üzenet automatikus névadása szintén a Git panelben él (nem az FTP
+pluginban): `lib/commit-message.js` — CHANGELOG-fejléc → változott dokumentum
+címe → programfájl-nevek → területek darabszámmal. A részletek az `AGENTS.md`
+4. pontjának 2026-11-29-i bejegyzésében.
+

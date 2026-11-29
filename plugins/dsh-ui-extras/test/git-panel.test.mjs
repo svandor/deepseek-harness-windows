@@ -131,3 +131,62 @@ test("ui-extras: a Git panel renderel profil nélküli munkaterületre is", () =
   const tree = exported.GitPanel({ t, root: "" });
   assert.ok(tree, "üres gyökérrel is renderel (nincs kivétel)");
 });
+
+/**
+ * A beágyazott repó sora (2026-11-29, felhasználói észrevétel): a panel eddig
+ * ugyanúgy rajzolta ki, mint a munkaterület saját repóját. Itt a szerkezet
+ * (jelvény + VISIBLE magyarázat) a MÉRT esettel: NAV Online-Invoice klón,
+ * `master`, 2026-01-05-i commit, gitlink, sekély másolat.
+ */
+test("ui-extras: a beágyazott repo jelvénye és magyarázata (mért NAV eset)", () => {
+  const { exported } = loadBundle();
+  // A stub fordító a kulcsot ÉS az átadott értékeket is kiírja, hogy az origin
+  // bekerülése látható legyen (a valódi `t` helyettesíti a {origin} helyőrzőt).
+  const t = (key, values) => (values && Object.keys(values).length > 0
+    ? String(key) + "(" + JSON.stringify(values) + ")"
+    : String(key));
+  const view = exported.repositoryRoleView({
+    path: "D:\\Herd\\termeszetgyogyaszoktatas-L12\\tools\\nav-online-invoice",
+    branch: "master",
+    role: "gitlink",
+    nested: true,
+    gitlink: true,
+    shallow: true,
+    originLabel: "github.com/nav-gov-hu/Online-Invoice",
+  }, 1, t);
+  assert.equal(view.nested, true);
+  assert.equal(view.badge, "gitNestedGitlinkBadge");
+  assert.match(view.note, /github\.com\/nav-gov-hu\/Online-Invoice/u);
+  assert.match(view.note, /gitNestedShallow/u);
+  assert.match(view.note, /gitNestedGitlinkNote/u);
+});
+
+test("ui-extras: a fő repó és a vendor repo jelölése, valamint a régi host", () => {
+  const { exported } = loadBundle();
+  const t = (key) => String(key);
+  const root = "D:\\Herd\\termeszetgyogyaszoktatas-L12";
+  const main = exported.repositoryRoleView({ role: "main", nested: false, path: root }, 0, t, root);
+  assert.equal(main.badge, "gitMainRepoBadge");
+  assert.equal(main.note, "");
+  // Régi host: nincs `role` mező, de a gyökér és az útvonal egyezik → fő repó.
+  const legacy = exported.repositoryRoleView({ path: root, ok: true }, 0, t, root);
+  assert.equal(legacy.nested, false);
+  assert.equal(legacy.badge, "gitMainRepoBadge");
+  // Régi host, beágyazott sor: a beágyazottságot a gyökérhez mérve ismerjük fel,
+  // hogy a félreérthető sor MÁR AKKOR feliratozva legyen.
+  const legacyNested = exported.repositoryRoleView({ path: root + "\\tools\\nav-online-invoice", ok: true }, 1, t, root);
+  assert.equal(legacyNested.nested, true);
+  assert.equal(legacyNested.badge, "gitNestedBadge");
+  assert.match(legacyNested.note, /gitNestedExplain/u);
+  // Gyökér nélkül (a füst-teszt esete) nincs jelvény.
+  const noRoot = exported.repositoryRoleView({ path: "D:\\projekt", ok: true }, 0, t, "");
+  assert.equal(noRoot.badge, "");
+  // JUNCTION: a munkaterület gyökere `C:\Herd\…`, a host a `D:\Herd\…` utat adja
+  // — a fő repó NEM lehet „beágyazott” (mért viselkedés az FTP profiloknál).
+  const junction = exported.repositoryRoleView({ path: "D:\\Herd\\termeszetgyogyaszoktatas-L12", ok: true }, 0, t, "C:\\Herd\\termeszetgyogyaszoktatas-L12");
+  assert.equal(junction.nested, false);
+  // Kizárt (gitignore-olt) beágyazott klón: VENDOR magyarázat.
+  const vendor = exported.repositoryRoleView({ role: "vendor", nested: true, ignoredByParent: true }, 1, t, root);
+  assert.equal(vendor.badge, "gitNestedBadge");
+  assert.match(vendor.note, /gitNestedIgnoredNote/u);
+});

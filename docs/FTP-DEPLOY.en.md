@@ -110,3 +110,27 @@ node --test plugins\dsh-ftp-deploy\test\*.test.mjs
   the `- insert:` entry in `~\.dsh\profiles\web\cordis.patch.yml`).
 - **Client** (tab + button): panel reload (the bundle is served on request).
 - Check: `pwsh -NoProfile -File plugins\dsh-ftp-deploy\install.ps1 -Check`.
+
+## 9. The "FTP deploy" block in the Git panel — what it shows
+
+The Git panel (`dsh-ui-extras`) draws two different things one below the other,
+and before 2026-11-29 nothing said so:
+
+1. **Repository list** — EVERY git repository found in the workspace, with its own
+   branch and commits. A nested repository (e.g. a third-party clone under
+   `tools\`) appears here too: such a row gets a **"nested repo"** badge and an
+   explanation (origin, shallow clone, gitlink), because the Commit/Push/Release
+   buttons belong to the workspace's OWN repository. The host supplies the
+   `role`/`originLabel`/`shallow`/`gitlink` fields (`lib/repo-meta.js`); with an
+   older host the client still recognises nesting by comparing the root path.
+2. **FTP deploy block** — the selected profile's state: where it uploads (host,
+   remote root), how many files are uploaded / deleted, and **which commit is
+   deployed** (`lastDeploySha`, stored in `state\ftp-profiles.json`). This is NOT
+   the repositories' commit list, and not a deploy history: a commit row above
+   comes from that list, while the deploy only knows the profile's `lastDeploySha`.
+
+The automatic commit message naming also lives in the Git panel (not in the FTP
+plugin): `lib/commit-message.js` — CHANGELOG heading → changed document title →
+program file names → areas with counts. Details: the 2026-11-29 entry in section
+4 of `AGENTS.md`.
+

@@ -75,13 +75,17 @@
  * The plugin also serves its own static asset directory.
  */
 import { readFileSync, readdirSync, existsSync, writeFileSync, statSync, mkdirSync, copyFileSync, renameSync, appendFileSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, relative } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFile, spawnSync } from "node:child_process";
 import { spawn } from "node:child_process";
 import { createZstdDecompress } from "node:zlib";
 import { createHash, createHmac, randomUUID } from "node:crypto";
+// A commit-üzenet névadása külön, tiszta modulban él (tesztelhető git nélkül).
+import { buildCommitSubject, isDocPath } from "./commit-message.js";
+// A repó-sorok SZEREPE (fő repó / beágyazott / gitlink / vendor) szintén tiszta modul.
+import { classifyRepository, normalizeRepoPath } from "./repo-meta.js";
 
 /** Package root, used for the static asset directory. */
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -543,6 +547,42 @@ async function describeRepository(path) {
   };
 }
 
+/**
+ * A repó SZEREPE a Git panelhez: beágyazott-e, gitlink-e (a fő repó adott
+ * commitként rögzíti), sekély másolat-e, és honnan származik (origin).
+ *
+ * MIÉRT: a panel eddig MINDEN talált repót ugyanúgy rajzolt ki, ezért egy
+ * harmadik féltől származó, beágyazott klón (mért eset:
+ * `tools\nav-online-invoice`, master, 2026-01-05-i commit) úgy tűnt, mintha a
+ * munkaterület saját repója lenne — a felhasználó joggal kérdezte, miért van
+ * „köztes master” és miért az a januári commit látszik. A plusz git-hívások
+ * csak a beágyazott repókra futnak (a fő repónál nincs rájuk szükség).
+ */
+async function repositoryMeta(root, path) {
+  if (normalizeRepoPath(path) === normalizeRepoPath(root)) {
+    return classifyRepository({ path, root });
+  }
+
+  const rel = relative(root, path).replaceAll("\\", "/");
+  const [originResult, shallowResult, treeResult, ignoreResult] = await Promise.all([
+    run("git", ["-C", path, "remote", "get-url", "origin"]),
+    run("git", ["-C", path, "rev-parse", "--is-shallow-repository"]),
+    // A szülő repóban hogyan szerepel: `160000` mód = gitlink (submodule-szerű).
+    run("git", ["-C", root, "ls-files", "-s", "--", rel]),
+    // A szülő repó kizárja-e (akkor idegen függőség másolata, nem munkaterület).
+    run("git", ["-C", root, "check-ignore", "-q", "--", rel])
+  ]);
+
+  return classifyRepository({
+    path,
+    root,
+    treeMode: treeResult.ok ? (treeResult.stdout.trim().split(/\s+/u)[0] ?? "") : "",
+    ignored: ignoreResult.ok,
+    shallow: shallowResult.ok && shallowResult.stdout.trim().toLowerCase() === "true",
+    origin: originResult.ok ? (originResult.stdout.trim().split(/\r?\n/u)[0] ?? "") : ""
+  });
+}
+
 /** Serve the repositories of one workspace root. */
 async function handleGit(req, res) {
   try {
@@ -566,7 +606,8 @@ async function handleGit(req, res) {
     const repositories = findRepositories(root);
     const described = [];
     for (const path of repositories) {
-      described.push(await describeRepository(path));
+      const snapshot = await describeRepository(path);
+      described.push({ ...snapshot, ...(await repositoryMeta(root, path)) });
     }
 
     sendJson(res, { ok: true, root, git: probe.stdout.trim(), repositories: described });
@@ -1089,132 +1130,86 @@ async function handleGithubAction(req, res) {
         return;
       }
       // Automatikus üzenet: SZÖVEGES funkció-leírás, nem fájlnév.
-      // 1) Ha a CHANGELOG.md változott, a legfrissebb „## …” fejléc a commit üzenete
-      //    (ebben a projektben ez mindig emberi, funkciót leíró cím).
-      // 2) Egyébként a változott fájlok területeiből képzett leírás (nincs fájlnév).
+      //
+      // A névadás szabályai a `lib/commit-message.js`-ben élnek (tiszta
+      // függvények, `test/commit-message.test.mjs` fedi le). Sorrend:
+      //   1) CHANGELOG.md legfrissebb „## …” fejléce (ember írta funkciócím),
+      //   2) egy VÁLTOZOTT dokumentum első „# …” címe (a projekt minden
+      //      funkcióhoz dokumentumot ír, ezért ez a leggyakoribb jó forrás),
+      //   3) a változott programfájlok neve (osztály/komponens, szerep nélkül),
+      //   4) terület-címkék DARABSZÁMMAL (a régi viselkedés tartaléka).
       // A nyelv a panel HU/EN kapcsolóját követi.
-      const changedPaths = pending.stdout
+      //
+      // MÉRT OK (2026-11-29, a felhasználó jelzése): a régi kimenet minden
+      // commitra „Frissítés: alkalmazáslogika, dokumentáció, tesztek (dátum)”
+      // volt, mert csak a mappa-neveket látta — két különböző munka ugyanazt a
+      // címkét kapta. A dokumentum-cím ezt emberi, funkciót leíró tárgyra váltja.
+      const entries = pending.stdout
         .split(/\r?\n/u)
-        .map((line) => line.slice(3).trim())
-        .filter((path) => path.length > 0)
-        .map((path) => (path.includes(" -> ") ? path.split(" -> ").pop().trim() : path));
+        .map((line) => {
+          const code = line.slice(0, 2);
+          const raw = line.slice(3).trim();
+          const path = raw.includes(" -> ") ? raw.split(" -> ").pop().trim() : raw;
+          const status = code.includes("A")
+            ? "added"
+            : code.includes("D")
+              ? "deleted"
+              : code.includes("R")
+                ? "renamed"
+                : "modified";
 
-      /** Legfrissebb CHANGELOG „##” fejléc, dátum nélkül. */
+          return { path, status };
+        })
+        .filter((entry) => entry.path.length > 0);
+
+      /** A legfrissebb CHANGELOG „##” fejléc szövege (a tisztítás a modulé). */
       const changelogHeading = () => {
-        if (!changedPaths.includes("CHANGELOG.md")) return "";
+        if (!entries.some((entry) => entry.path === "CHANGELOG.md")) return "";
         const changelogPath = join(root, "CHANGELOG.md");
         if (!existsSync(changelogPath)) return "";
         try {
           const head = readFileSync(changelogPath, "utf8").slice(0, 8000);
           const match = /^##\s+(.+)$/mu.exec(head);
-          if (!match) return "";
-          const title = match[1]
-            .replace(/^\d{4}[-.]\d{1,2}[-.]\d{1,2}\.?\s*[—–-]\s*/u, "")
-            .trim();
 
-          return title.length > 200 ? title.slice(0, 197).trimEnd() + "…" : title;
-        } catch (error) {
+          return match ? match[1] : "";
+        } catch {
           return "";
         }
       };
 
-      /** Terület-címkék a fájlútvonalakból (fájlnév nélkül). Meta-fájl nem ad címkét. */
-      const areaLabelHu = (path) => {
-        const first = path.split("/")[0];
-        const rootFile = !path.includes("/");
-        if (path.startsWith("docs/")) return "dokumentáció";
-        if (path.startsWith(".cursor/") || path.startsWith(".github/") || path.startsWith(".kilo/") || path.startsWith(".vscode/")) return "szabályok";
-        if (path.startsWith("public/build/") || path.startsWith("vendor/") || path.startsWith("node_modules/")) return "";
-        if (rootFile) {
-          if (/^(README|LICENSE|AGENTS|CHANGELOG)/iu.test(path)) return "dokumentáció";
-          if (/(lock\.json|\.lock)$/iu.test(path)) return "";
-          return "projekt";
-        }
-        const map = {
-          app: "alkalmazáslogika",
-          resources: "felület",
-          routes: "útvonalak",
-          config: "beállítások",
-          tests: "tesztek",
-          database: "adatbázis",
-          tools: "eszközök",
-          packages: "csomagok",
-          public: "nyilvános fájlok",
-          lang: "nyelvi fájlok",
-          src: "forráskód",
-          lib: "könyvtár",
-          scripts: "szkriptek",
-          ops: "üzemeltetés",
-          server_files: "szerverfájlok",
-          portal: "portál",
-          "portal-munka": "portál",
-        };
-
-        return map[first] ?? first;
-      };
-      const areaLabelEn = (path) => {
-        const map = {
-          "alkalmazáslogika": "application logic",
-          "felület": "ui",
-          "útvonalak": "routes",
-          "beállítások": "settings",
-          "tesztek": "tests",
-          "adatbázis": "database",
-          "eszközök": "tools",
-          "csomagok": "packages",
-          "nyilvános fájlok": "public assets",
-          "nyelvi fájlok": "translations",
-          "dokumentáció": "documentation",
-          "szabályok": "guidelines",
-          "forráskód": "source",
-          "könyvtár": "library",
-          "szkriptek": "scripts",
-          "üzemeltetés": "operations",
-          "szerverfájlok": "server files",
-          "projekt": "project",
-          "portál": "portal",
-          "egyéb": "other",
-        };
-
-        return map[areaLabelHu(path)] ?? areaLabelHu(path);
-      };
-
-      const areas = (labelFor) => {
-        const seen = [];
-        for (const path of changedPaths) {
-          const label = labelFor(path);
-          if (label !== "" && !seen.includes(label)) seen.push(label);
-          if (seen.length >= 3) break;
+      /**
+       * A változott dokumentumok ELSŐ „# …” címe. Csak az első 4 KB-ot olvassuk
+       * (a cím az elején van), és legfeljebb 8 dokumentumot nézünk meg — a
+       * commit-nak nem szabad lassúnak lennie.
+       */
+      const docTitles = () => {
+        const titles = [];
+        for (const entry of entries) {
+          if (!isDocPath(entry.path)) continue;
+          const file = join(root, entry.path);
+          if (!existsSync(file)) continue;
+          try {
+            const head = readFileSync(file, "utf8").slice(0, 4096);
+            const match = /^#\s+(.+)$/mu.exec(head);
+            if (match) titles.push({ path: entry.path, title: match[1] });
+          } catch {
+            // Olvashatatlan dokumentum: marad a következő forrás.
+          }
+          if (titles.length >= 8) break;
         }
 
-        return seen;
+        return titles;
       };
 
-      const date = new Date().toISOString().slice(0, 10);
-      const heading = changelogHeading();
-      // Ha csak meta-fájl változott, akkor is legyen értelmes (nem üres) leírás.
-      const metaAreaHu = (path) => {
-        if (path.startsWith("docs/")) return "dokumentáció";
-        if (path.startsWith(".cursor/") || /AGENTS\.md$/u.test(path)) return "szabályok";
-
-        return "";
-      };
-      const metaAreaEn = (path) => {
-        if (path.startsWith("docs/")) return "documentation";
-        if (path.startsWith(".cursor/") || /AGENTS\.md$/u.test(path)) return "guidelines";
-
-        return "";
-      };
-      const huAreas = areas(areaLabelHu);
-      const enAreas = areas(areaLabelEn);
-      if (huAreas.length === 0) huAreas.push(...areas(metaAreaHu));
-      if (enAreas.length === 0) enAreas.push(...areas(metaAreaEn));
-      const auto = heading !== ""
-        ? heading
-        : (lang === "hu"
-          ? "Frissítés: " + (huAreas.length > 0 ? huAreas.join(", ") : "kisebb módosítások") + " (" + date + ")"
-          : "Update: " + (enAreas.length > 0 ? enAreas.join(", ") : "minor changes") + " (" + date + ")");
-      const base = message.trim().length > 0 ? message.trim() : auto;
+      const base = message.trim().length > 0
+        ? message.trim()
+        : buildCommitSubject({
+          paths: entries,
+          lang,
+          changelogTitle: changelogHeading(),
+          docTitles: docTitles(),
+          date: new Date().toISOString().slice(0, 10),
+        });
 
       // ── A HOOK NYELVI KAPUJA (2026-11-12) ──────────────────────────────────
       // MEGMÉRT HIBA: a repó publikus, ezért a `commit-msg` hook
@@ -5769,6 +5764,14 @@ export { killRun };
  * provable against a throw-away repository instead of the real one.
  */
 export { handleGithubAction };
+
+/**
+ * Exported for the repo-role probe: a repository's ROLE (`main` / `gitlink` /
+ * `vendor` / `nested`) plus origin/shallow come from live git state, which a pure
+ * unit test cannot prove. The panel shows a badge from these fields, so a wrong
+ * classification must be caught before the user sees a misleading row.
+ */
+export { handleGit };
 
 /**
  * Exported for `tools/check-approvals.mjs`: the type derivation and the rule

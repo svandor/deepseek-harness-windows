@@ -1505,6 +1505,23 @@ window.__ModuleLoader__.load({
       "gitChangedHint": "A commit a munkaterület MINDEN változását viszi (git add -A): a fenti szám a commitba kerülő fájlok mennyisége.",
       "gitCommitLangToggle": "A commit üzenete most {lang} nyelven születik EBBEN a munkaterületben (munkaterületenként külön beállítás). Kattints a váltáshoz.",
       "gitStatusTooltip": "↑ commit feltolásra vár\n↓ commit a távoli ágon\n\nEz a szám commitokat jelent, nem fájlokat. A „commitra” szám mutatja, hány fájl kerül a következő commitba.",
+      // ── beágyazott repók (2026-11-29) ───────────────────────────────────
+      // A felhasználó a képen egy „köztes master” sort látott
+      // (`…\tools\nav-online-invoice (master)`, januári committal) magyarázat
+      // nélkül. A host most megmondja a repó SZEREPÉT; itt csak feliratozzuk.
+      "gitMainRepoBadge": "ez a munkaterület repója",
+      "gitMainRepoHint": "A Commit / Push / FTP deploy / Kiadás gombok EHHEZ a repóhoz tartoznak (a munkaterület gyökere).",
+      "gitNestedBadge": "beágyazott repo",
+      "gitNestedGitlinkBadge": "beágyazott repo (rögzített commit)",
+      "gitNestedExplain": "Külön git-repó a munkaterületen belül — NEM a munkaterület saját repója, ezért a fenti gombok nem rá vonatkoznak. Az ága és a commitjai a saját állapotát mutatják (ez nem deploy-bejegyzés).",
+      "gitNestedOrigin": "eredet: {origin}",
+      "gitNestedShallow": "sekély másolat (a klónozáskori állapot)",
+      "gitNestedGitlinkNote": "a fő repó commitként rögzíti (gitlink)",
+      "gitNestedIgnoredNote": "a fő repó kizárja (gitignore): idegen függőség másolata",
+      "gitNestedOwn": "külön eszköz a munkaterületen",
+      "gitFtpBlockHint": "Ez a blokk a TÁRHELYRE FELTÖLTÉS állapota (profil + előnézet), nem a repók commit-listája — a fenti sorok a git-repók commitjai.",
+      "gitFtpLastDeploy": "utolsó feltöltött commit: {sha}",
+      "gitFtpNoDeploy": "még nem volt feltöltés ezzel a profillal",
       "langEnglish": "Angol nyelv",
       "ghTitle": "GitHub",
       "ghNotInstalled": "A GitHub CLI (gh) nincs telepítve a gépen.",
@@ -1829,6 +1846,20 @@ window.__ModuleLoader__.load({
       "gitChangedHint": "A commit takes EVERY change in the workspace (git add -A): the number above is how many files go into the commit.",
       "gitCommitLangToggle": "The commit message is written in {lang} in THIS workspace (the setting is per workspace). Click to switch.",
       "gitStatusTooltip": "↑ commits waiting to be pushed\n↓ commits on the remote branch\n\nThese are commit counts, not file counts. The \"to commit\" number shows how many files go into the next commit.",
+      // ── nested repositories (2026-11-29) ───────────────────────────────
+      "gitMainRepoBadge": "this workspace's repo",
+      "gitMainRepoHint": "The Commit / Push / FTP deploy / Release buttons belong to THIS repository (the workspace root).",
+      "gitNestedBadge": "nested repo",
+      "gitNestedGitlinkBadge": "nested repo (recorded commit)",
+      "gitNestedExplain": "A separate git repository inside the workspace — NOT the workspace's own repo, so the buttons above do not act on it. Its branch and commits show that repository's own state (not a deploy record).",
+      "gitNestedOrigin": "origin: {origin}",
+      "gitNestedShallow": "shallow clone (state at clone time)",
+      "gitNestedGitlinkNote": "recorded by the main repo as a commit (gitlink)",
+      "gitNestedIgnoredNote": "excluded by the main repo (gitignore): a vendored dependency",
+      "gitNestedOwn": "a separate tool inside the workspace",
+      "gitFtpBlockHint": "This block is the UPLOAD state (profile + preview), not the repositories' commit list — the rows above are git commits.",
+      "gitFtpLastDeploy": "last uploaded commit: {sha}",
+      "gitFtpNoDeploy": "no upload with this profile yet",
       "langEnglish": "English language",
       "ghTitle": "GitHub",
       "ghNotInstalled": "The GitHub CLI (gh) is not installed on this machine.",
@@ -4990,6 +5021,82 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
      */
     var ftpOpenRef = { current: null };
 
+    /**
+     * Két repó-útvonal összevetése JUNCTION-TOLERÁNSAN: egyezik, vagy minden
+     * szegmens egyezik az ELSŐ (meghajtó betű) kivételével.
+     *
+     * MIÉRT: a munkaterület gyökere és a host által jelentett repó-útvonal
+     * eltérhet a meghajtó betűjében (junction, pl. `C:\Herd\…` ≙ `D:\Herd\…`).
+     * Enélkül a FŐ repó „beágyazottnak” látszana, és félrevezető jelvényt kapna.
+     */
+    function sameRepoPath(a, b) {
+      var left = String(a || "").replaceAll("\\", "/").replace(/\/+$/u, "").toLowerCase();
+      var right = String(b || "").replaceAll("\\", "/").replace(/\/+$/u, "").toLowerCase();
+      if (left === "" || right === "") return false;
+      if (left === right) return true;
+      var la = left.split("/");
+      var lb = right.split("/");
+      if (la.length !== lb.length || la.length < 2) return false;
+      for (var i = 1; i < la.length; i += 1) {
+        if (la[i] !== lb[i]) return false;
+      }
+      return true;
+    }
+
+    /**
+     * Egy repó-sor SZEREPÉNEK feliratai — TISZTA függvény (csak a kapott
+     * mezőkből számol, ezért a bundle-ból tesztelhető).
+     *
+     * MIÉRT: a host a `/ui-extras/git` válaszban megmondja a repó szerepét
+     * (`role` = `main` | `gitlink` | `vendor` | `nested`). A felhasználó a képen
+     * egy „köztes master” sort látott (`…\tools\nav-online-invoice (master)`,
+     * januári committal) minden magyarázat nélkül; ez a függvény készíti a
+     * jelvényt és a VISIBLE magyarázatot.
+     *
+     * TARTALÉK (régi host, `role` nélkül): a beágyazottságot a `root`
+     * összevetésével is felismerjük, hogy a félreérthető sor MÁR AKKOR is
+     * feliratozva legyen, ha a host még a régi buildet futtatja. Az origin /
+     * sekély-másolat részletek ilyenkor hiányoznak (azokat a host adja).
+     *
+     * Visszatérés: `{ isMain, nested, badge, badgeHint, note }`.
+     */
+    function repositoryRoleView(repository, index, t, root) {
+      var repo = repository || {};
+      var translate = typeof t === "function" ? t : function (key) { return key; };
+      var role = typeof repo.role === "string" ? repo.role : "";
+      var rootKnown = typeof root === "string" && root.replace(/[\\/]+$/u, "") !== "";
+      var samePath = rootKnown && typeof repo.path === "string" && sameRepoPath(repo.path, root);
+      var nested = repo.nested === true || (role !== "" && role !== "main") || (role === "" && rootKnown && !samePath);
+      var isMain = !nested;
+
+      if (nested) {
+        var facts = [translate("gitNestedExplain")];
+        if (repo.originLabel) facts.push(translate("gitNestedOrigin", { origin: repo.originLabel }));
+        if (repo.shallow) facts.push(translate("gitNestedShallow"));
+        if (repo.gitlink) facts.push(translate("gitNestedGitlinkNote"));
+        else if (repo.ignoredByParent) facts.push(translate("gitNestedIgnoredNote"));
+        else if (role !== "") facts.push(translate("gitNestedOwn"));
+
+        return {
+          isMain: false,
+          nested: true,
+          badge: repo.gitlink ? translate("gitNestedGitlinkBadge") : translate("gitNestedBadge"),
+          badgeHint: facts.join(" · "),
+          note: facts.join(" · ")
+        };
+      }
+
+      if (role === "" && !rootKnown) return { isMain: index === 0, nested: false, badge: "", badgeHint: "", note: "" };
+
+      return {
+        isMain,
+        nested: false,
+        badge: translate("gitMainRepoBadge"),
+        badgeHint: translate("gitMainRepoHint"),
+        note: ""
+      };
+    }
+
     var GitPanel = react.memo(function GitPanel(props) {
       var t = props.t;
       var state = react.useState({ status: "loading" });
@@ -5707,6 +5814,12 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
             ? jsx.jsx("div", { children: t("gitNoRepositories") })
             : null,
           repositories.map(function (repository, index) {
+            // A host a repó SZEREPÉT is küldi (`role`): a munkaterület saját
+            // repója `main`, minden más beágyazott (`gitlink` / `vendor` /
+            // `nested`). Régi hostnál a mező hiányzik → nincs jelölés (a régi
+            // kinézet marad), ezért a kliens visszafelé kompatibilis.
+            // A feliratok a tiszta `repositoryRoleView`-ból jönnek (tesztelve).
+            var view = repositoryRoleView(repository, index, t, props.root);
             return jsx.jsxs("div", {
               style: { marginTop: index === 0 ? 0 : "10px", paddingTop: index === 0 ? 0 : "8px", borderTop: index === 0 ? 0 : "1px solid rgba(255,255,255,0.10)" },
               children: [
@@ -5724,9 +5837,33 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
                     }) : null,
                     repository.ok && (repository.ahead > 0 || repository.behind > 0)
                       ? jsx.jsx("span", { style: { opacity: 0.8 }, title: t("gitAheadBehindHint"), children: "↑" + repository.ahead + " ↓" + repository.behind })
+                      : null,
+                    // Szerep-jelvény: a beágyazott repót nem szabad a
+                    // munkaterület saját repójaként olvasni (2026-11-29).
+                    view.badge !== ""
+                      ? jsx.jsx("span", {
+                        title: view.badgeHint,
+                        style: {
+                          padding: "0 6px",
+                          borderRadius: "999px",
+                          border: view.nested ? "1px solid rgba(255,255,255,0.28)" : "1px solid rgba(255,255,255,0.16)",
+                          opacity: view.nested ? 0.9 : 0.7,
+                          fontSize: "11px",
+                          whiteSpace: "nowrap"
+                        },
+                        children: view.badge
+                      })
                       : null
                   ]
                 }),
+                // A beágyazott repó magyarázata VISIBLE szövegként is (nem csak
+                // tooltipben): a felhasználó kérdése épp az volt, mi ez a sor.
+                view.note !== ""
+                  ? jsx.jsx("div", {
+                    style: { marginTop: "2px", opacity: 0.7, fontSize: "11px", lineHeight: "15px" },
+                    children: view.note
+                  })
+                  : null,
                 repository.ok === false ? jsx.jsx("div", { style: { opacity: 0.8 }, children: repository.error }) : null,
                 repository.ok
                   ? jsx.jsx("ul", {
@@ -5779,6 +5916,16 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
                       })
                     ]
                   }),
+                  // MIÉRT: a felhasználó a képen a repó-sorok ALATT látta ezt a
+                  // blokkot, és a januári commitot (a beágyazott repo utolsó
+                  // commitját) „deploynak” nézte. Ezért a blokk kimondja, hogy a
+                  // feltöltés állapotáról szól, ÉS megmutatja, melyik commit van
+                  // fent (a profil `lastDeploySha` mezője) — ez az egyetlen hely,
+                  // ahol deploy-állapot látszik.
+                  jsx.jsx("div", { style: { marginTop: "2px", opacity: 0.7, fontSize: "11px", lineHeight: "15px" }, children: t("gitFtpBlockHint") }),
+                  jsx.jsx("div", { style: { marginTop: "1px", opacity: 0.8, fontSize: "11px" }, children: ftpProfile.lastDeploySha
+                    ? t("gitFtpLastDeploy", { sha: String(ftpProfile.lastDeploySha).slice(0, 7) })
+                    : t("gitFtpNoDeploy") }),
                   ftpPreview === null
                     ? jsx.jsx("div", { style: { marginTop: "4px", opacity: 0.7 }, children: t("commonLoading") })
                     : ftpPreview.ok !== true
@@ -11142,6 +11289,7 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
     // scope-hiba (pl. „ftpProfile is not defined") már a panel betöltése ELŐTT
     // kiderüljön — MÉRT HIBA 2026-11-16, a panel elszállt.
     exports.GitPanel = GitPanel;
+    exports.repositoryRoleView = repositoryRoleView;
     // The locale readers are exported so tools/check-plugin.mjs can pin them
     // against the real `getLocale()` snapshot shape: reading a snapshot as a
     // plain id is what made the language button start on the wrong branch.

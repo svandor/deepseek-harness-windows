@@ -404,6 +404,81 @@ tömörítés után is meglegyenek.
 
 ## 4. Változásnapló
 
+- `2026-11-29` (Git panel: informatív commit-üzenet + a beágyazott repó feliratozása) —
+  **a felhasználó képe a Git panelről: „nem elégségesek a commit címkék. volt már,
+  hogy jól működött az automatikus commit névadás, de a képen láthatod, hogy ez most
+  nem informatív. illetve a panel 2. blokkjában nem értem, miért egy köztes master
+  van beállítva és miért egy januári deploy van kiemelve, ennek mi a célja?”**
+  (1) **MÉRT OK (a címkék):** az automatikus üzenet a `dsh-ui-extras` host
+  `/ui-extras/git?action=commit` ágában született, és csak KÉT forrást ismert: a
+  CHANGELOG.md legfrissebb `##` fejlécét (ha a CHANGELOG változott) vagy a változott
+  fájlok MAPPÁ-neveit. Mivel a 2026-11-21 utáni munkák zöme nem írt CHANGELOG-ot,
+  minden commit ugyanazt a címkét kapta: `Frissítés: alkalmazáslogika, dokumentáció,
+  tesztek (dátum)` (10/10 a mért L12-előzményben). A JÓ idők üzenetei viszont emberi
+  fejlécek voltak — MÉRVE: a `CHANGELOG.md` `## 2026-11-18 — Saját képzésem: a
+  közvetítésen töltött jelenlét felvételenként számít` commit-tárggyá vált, amikor a
+  CHANGELOG is a változás része volt.
+  (2) **MEGVALÓSÍTÁS — új, tiszta modul `plugins\dsh-ui-extras\lib\commit-message.js`**
+  (`buildCommitSubject`), döntési sorrend: **CHANGELOG-fejléc → változott dokumentum
+  első `#` címe (a projekt minden funkcióhoz dokumentumot ír; nyelven illő `.hu.md`/
+  `.en.md` előny, új doksi előbb, több kapcsolódó fájl előbb) → programfájl-nevek
+  (osztály/komponens, szerep-utótag nélkül; generikus név nem keletkezhet) →
+  terület-címkék DARABSZÁMMAL**. A címből származó tárgy MAGA a cím (nincs
+  „Frissítés:” előtag, max 72 karakter, természetes törésponton vágva); a tartalék ág
+  `Frissítés: … — N fájl (dátum)` alakú, tehát ránézésre megkülönböztethető. A host
+  handler csak a git-hívásokat és a fájlolvasást (CHANGELOG 8 KB, doksik 4 KB) adja
+  hozzá — a névadás tesztelhető marad git nélkül.
+  (3) **MÉRVE — valós L12-előzmény újrajátszva** (`git log` fájllisták + a doksik
+  fejlécei, 12 commit): `e3540cc8` → „BBB felvétel vágása (trim) — lehetséges, mért
+  biztonsági másolattal”; `9aaaffc1`/`5590c45f`/`b8908fd3` → „BinX számla bekötése az
+  admin felületbe”; `1365187c` → „BinX push továbbító app (saját, függőség nélküli)”;
+  `bf128651` → „Safari QA: a /jelentkezes/2 üzenet nélkül visszapattan a…”; `8ef4f115`
+  → „BBB felvétel-lista: cache, hibatűrés, poll 60 s — portál oldal”; `1461a350` (nincs
+  doksi) → „Frissítés: AccountingDocumentIngest, OpsQueryCatalog — 3 fájl
+  (2026-11-21)”; a `70aa5f44`/`62a3cff7` CHANGELOG-os commitok változatlanul a
+  CHANGELOG-fejlécet kapják. Tesztek: `test\commit-message.test.mjs` **15/15**.
+  (4) **MÉRT OK (a „januári deploy”)** — a panel 2. blokkja NEM deploy-bejegyzés,
+  hanem a munkaterületen talált MÁSODIK git-repó: `D:\Herd\…
+  L12\tools\nav-online-invoice`, ág `master`, utolsó commit `f5dc860` (2026-01-05,
+  „WARN és ERROR üzenetek változása”), `origin =
+  https://github.com/nav-gov-hu/Online-Invoice.git`. Ez a NAV Online-Invoice kliens
+  **sekély (1 commitos) másolata**, harmadik féltől; a fő repó `ec34d10f` óta
+  **gitlinkként** (mode `160000`, `.gitmodules` nélkül) rögzíti, a `.gitignore` NEM
+  zárja ki. A panel a `findRepositories` BFS-sel MINDEN `.git`-et felsorolt, és eddig
+  ugyanúgy rajzolta, mint a munkaterület saját repóját — innen a félreértés. A
+  „kiemelés” nem létezett: a sor a repó EGYETLEN commitját mutatta (sekély klón), a
+  kiemelés-hatás a lista tördelése volt.
+  (5) **MEGVALÓSÍTÁS — repó-szerep:** új `plugins\dsh-ui-extras\lib\repo-meta.js`
+  (`classifyRepository`, `originLabel`, `normalizeRepoPath`). A host `/ui-extras/git`
+  most a beágyazott repókra megadja: `nested`, `gitlink` (a szülő `ls-files -s`
+  módja `160000`), `ignoredByParent` (`check-ignore`), `shallow`
+  (`rev-parse --is-shallow-repository`), `origin`/`originLabel`, `role`
+  (`main`/`gitlink`/`vendor`/`nested`) — a fő repónál nincs plusz git-hívás. A kliens
+  `repositoryRoleView`-ja jelvényt és VISIBLE magyarázatot ad („beágyazott repo” +
+  eredet + sekély másolat + gitlink), a fő repó „ez a munkaterület repója” jelvényt
+  kap; a Commit/Push/Kiadás gombok hovatartozása a tooltipben. Régi hostnál (nincs
+  `role`) a beágyazottságot a gyökér-útvonal **junction-toleráns** összevetése adja
+  (`sameRepoPath`: meghajtó betűtől eltekintve), így a félreérthető sor feliratozva
+  van a host-frissítés előtt is. Az FTP blokk kimondja, hogy a FELTÖLTÉS állapota
+  (nem commit-lista), és megmutatja a profil `lastDeploySha`-ját („utolsó feltöltött
+  commit: xxxxxxx”).
+  (6) **MÉRVE:** `node plugins\dsh-ui-extras\test\git-panel.test.mjs` **4/4**,
+  `repo-meta.test.mjs` **6/6**, a ui-extras készlet **54/54** (commit-message 15,
+  model-seat 8, session-memory 8, usage 8, run-log 4, hero-actions 1); `node --check`
+  OK; `node tools\check-plugin.mjs` minden tartalmi ellenőrzése zöld (a szótár-paritás
+  333/333 — a process-tree ölés próbája a sandboxban EPERM, §1 miatt nem eszkaláljuk);
+  a kiszolgált bundle a HTTP-ről ellenőrizve tartalmazza az új kulcsokat és a
+  `repositoryRoleView`-t; élő GUI-render (headless Edge, ezen a munkaterületen)
+  mutatja a fő repó új jelvényét.
+  (7) **ÉRVÉNYBE LÉPÉS:** a **kliens** rész panel-újratöltéssel él (a bundle
+  `no-store`, kérésre a lemezről megy) — a beágyazott repó jelvénye már a régi
+  hostnál is megjelenik; a **host** rész (a commit-névadás új forrásai, a repó-szerep
+  mezők) a **következő harness-indításnál** (§1.5 — a futó session miatt nem
+  indítjuk újra). Fájlok: új `plugins\dsh-ui-extras\lib\commit-message.js`,
+  `plugins\dsh-ui-extras\lib\repo-meta.js`, `test\commit-message.test.mjs`,
+  `test\repo-meta.test.mjs`; módosítva `lib\index.js`, `lib\client.js`,
+  `test\git-panel.test.mjs`, `docs\FTP-DEPLOY.md` (+ `.en.md`) 9. pont.
+
 - `2026-11-27` (Sáv 1: `dsh-sandbox-sentinel` — a néma sandbox-hibák jelzőtáblája) —
   **a felhasználó jelezte egy Vector-munkamenetre (`765b76d2`, „240Hz kijelző hiba
   vizsgálata"): „valami nem lett jó, nézd meg a képet", majd a munkamenetben:
