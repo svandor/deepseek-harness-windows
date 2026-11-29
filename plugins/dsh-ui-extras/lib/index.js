@@ -1209,6 +1209,10 @@ async function handleGithubAction(req, res) {
           changelogTitle: changelogHeading(),
           docTitles: docTitles(),
           date: new Date().toISOString().slice(0, 10),
+          // A legutóbbi commit tárgya: ha ugyanaz a dokumentum-cím jönne ki,
+          // a névadó részletekkel egészíti ki (különben három egymás utáni
+          // commit ugyanazt a szöveget kapná — 2026-11-29, mért eset).
+          previousSubject: (await run("git", ["-C", root, "log", "-1", "--pretty=%s"])).stdout.trim()
         });
 
       // ── A HOOK NYELVI KAPUJA (2026-11-12) ──────────────────────────────────

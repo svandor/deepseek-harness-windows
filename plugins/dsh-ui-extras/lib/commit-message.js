@@ -360,6 +360,7 @@ export function codeFeatureNames(entries, limit = 2) {
  * @param {string} [input.changelogTitle] a CHANGELOG legfrissebb fejléce (ha változott)
  * @param {Array<{path:string,title:string}>} [input.docTitles] változott dokumentumok első címe
  * @param {string} [input.date] „YYYY-MM-DD” (a tartalék ágban jelenik meg)
+ * @param {string} [input.previousSubject] a legutóbbi commit tárgya (HEAD) — ismétlés ellen
  * @param {number} [input.maxLength] a végső tárgy felső hossza
  * @returns {string}
  */
@@ -369,6 +370,7 @@ export function buildCommitSubject({
   changelogTitle = "",
   docTitles = [],
   date = "",
+  previousSubject = "",
   maxLength = 100,
 } = {}) {
   const language = lang === "en" ? "en" : "hu";
@@ -416,6 +418,18 @@ export function buildCommitSubject({
     // „Frissítés:” előtag nélkül — így nem néz ki címkének. A git-konvenció
     // miatt a tárgy legfeljebb ~72 karakter.
     subject = truncateTitle(title, Math.min(maxLength, TITLE_MAX_LENGTH));
+  }
+
+  // ISMÉTLŐDŐ TÁRGY: ha ugyanaz a dokumentum-cím jönne ki, mint a legutóbbi
+  // commitnál (pl. három commit ugyanabból a doksiból), a tárgyak
+  // megkülönböztethetetlenek lennének — ilyenkor a változás területeit és
+  // méretét fűzzük hozzá.
+  const previous = String(previousSubject ?? "").trim();
+  if (!fallbackStyle && previous !== "" && subject.toLowerCase() === previous.toLowerCase()) {
+    const extras = areaLabelsWithCounts(naming, language, 2);
+    const detail = [extras.join(", "), files, date].filter((part) => part !== "").join(" · ");
+    const room = Math.max(24, maxLength - detail.length - 3);
+    subject = `${truncateTitle(title, room)} — ${detail}`;
   }
 
   return subject.length > maxLength ? truncateTitle(subject, maxLength) : subject;

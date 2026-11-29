@@ -478,6 +478,73 @@ tömörítés után is meglegyenek.
   `plugins\dsh-ui-extras\lib\repo-meta.js`, `test\commit-message.test.mjs`,
   `test\repo-meta.test.mjs`; módosítva `lib\index.js`, `lib\client.js`,
   `test\git-panel.test.mjs`, `docs\FTP-DEPLOY.md` (+ `.en.md`) 9. pont.
+  **(8) MÁSODIK FELHASZNÁLÓI JELZÉS ugyanezen a napon: „továbbra sem relevánsak,
+  új munkamenettel sem a commit cimkék, általános kifejezések vannak csak
+  benne”.** MÉRT OK: a futó host **még a régi build** — a `/ui-extras/git` válasz
+  élő próbája szerint a repó-objektumokban **nincs `role`/`nested` mező** (a
+  2026-11-29-i host új mezői), és a négy új commit (`6ada56af`, `6ef14a37`,
+  `09d94972`, `4caed5c2`) tárgya pontosan a RÉGI algoritmus kimenete. A host kód
+  a **Harness indulásakor** töltődik be, a munkamenetek egy folyamatban futnak,
+  ezért **új beszélgetés nem hozza be a javítást** (§1.5: a futó Harness-t tilos
+  újraindítani; a `cordis-plugin-hmr` csak a KLIENS bundle-re hat — a `dsh-client-hmr`
+  a bundle-listában van, host-plugin HMR nincs).
+  **(9) JAVÍTÁS — a panel KIMONDJA a host-verziót:** a kliens a git-válaszban a
+  `role` mező hiányából ismeri fel a régi hostot, és a repó-lista fölött borostyán
+  figyelmeztetést rajzol (`gitHostOldHint`): „A host még a RÉGI build … az új
+  névadás a Harness következő indításától él — ⚙ → A Harness újraindítása. Új
+  beszélgetés ehhez NEM elég…”. Így a „nem javult meg” nem tűnik hibának, és a
+  teendő a felületen olvasható. Új szótár-kulcs HU+EN (paritás 334/334).
+  **(10) JAVÍTÁS — ismétlődő tárgy elleni védelem:** a 4 mai commit újranévzésénél
+  három ugyanazt a dokumentum-címet kapta volna („BBB felvétel vágása”), ezért a
+  névadó a `previousSubject`-et (a HEAD tárgya, `git log -1 --pretty=%s`) is kapja:
+  ha a jelölt tárgy AZONOS a legutóbbival, kiegészül a változás területeivel és
+  méretével (`… — eszközök (3), dokumentáció (1) · 4 fájl · 2026-11-29`).
+  MÉRVE (láncolt újrajátszás a 4 mai commiton): `6ada56af` → „BBB felvétel vágása”,
+  `6ef14a37` → „BBB felvétel vágása — eszközök (3), dokumentáció (1) · 4 fájl ·
+  2026-11-29”, `4caed5c2` → „Jelenléti ív (képzési időpont személyes napjai)”.
+  Tesztek: `commit-message.test.mjs` **16/16** (új eset: azonos cím toldása,
+  eltérő cím változatlanul hagyása).
+  **(11) AKTIVÁLÁS (a felhasználó döntése, §1.5):** a futó hostot nem indítottuk
+  újra — a `state\runs.json` szerint fut a `run-6` (`npm run dev`, L12) job, és több
+  munkamenet él. A javítás aktiválása: ⚙ → „A Harness újraindítása” (a
+  `restart-node.js` helper a tálcán keresztül indít, ezért nem szakad félbe; a
+  GUI új tokennel tölt be). Utána a `/ui-extras/git` válaszban megjelenik a `role`
+  mező, a borostyán figyelmeztetés eltűnik, és a következő commit tárgya
+  dokumentum-cím lesz. **MEGTÖRTÉNT:** a felhasználó a kérdésre „Indítsd újra
+  MOST” választ adott, ezért az újraindítás a `/ui-extras/github-action?
+  action=restart-node` úton (a ⚙ → „A Harness újraindítása” gomb azonos útja,
+  `restart-node.js` helper, 15 s késleltetéssel, hogy ez a bejegyzés és a
+  válasz megérkezzen) elindult — a `state\runs.json` `run-6` (`npm run dev`, L12)
+  jobja és a futó körök emiatt megszakadnak, a tálca/auto-continue folytatja
+  őket. **Az újraindítás UTÁN a host új build** (MÉRVE: a panel a beágyazott
+  repónál kiírja az origin/sekély/gitlink adatokat, és a `73278021` commit tárgya
+  már dokumentum-cím: „FAR: nem jelent meg a bejelentkezési oldal, és négy levél
+  ment ki egy…”).
+  **(12) HARMADIK FELHASZNÁLÓI JELZÉS ugyanezen a napon: „most azt látom, hogy
+  többosoros tájékoztató szövegek vannak a git panelben, ami alapvetően
+  indokolatlan, a használhatóságot rombolja. az ilyen szövegeket gyorstippbe kell
+  tenni és nem foglalni vele a helyet”.** **ÁLLANDÓ ELV (panelszövegek):** a panel
+  a HASZNÁLATOT szolgálja; a magyarázó próza a `title` (gyorstipp) mezőbe kerül, a
+  felületre csak rövid címke/szám. Végrehajtva: a beágyazott repó sora CSAK rövid
+  jelvényt kap („beágyazott repo”), a magyarázat + eredet + sekély másolat +
+  gitlink a jelvény gyorstippjében (`repositoryRoleView` `badgeHint`; a `note`
+  mező megszűnt); az FTP blokk magyarázata a fejléc-sor rövid „utolsó feltöltés:
+  xxxxxxx” elem»nek gyorstippjében él (`ftpDeploySummary` tiszta függvény:
+  `{ text, hint }`); a host-verzió jelzése EGY rövid sor (`gitHostOldHintShort`),
+  a részletek gyorstippben (`gitHostOldHint`); a „beágyazott repo (rögzített
+  commit)” toldalék törölve (a gitlink tény a gyorstippben van). Szótár HU+EN
+  paritás **334/334**. **MÉRVE:** a kiszolgált bundle a HTTP-ről
+  (`/ui-extras/assets/lib/client.js`, 574 306 B) **parse-ol** — `new Function(...)`
+  a valódi böngészőben OK —, és nem tartalmazza sem a `view.note`-ot, sem a
+  `gitNestedGitlinkBadge`-et, viszont tartalmazza a `gitHostOldHintShort`-ot;
+  `git-panel.test.mjs` **5/5** (új: rövid jelvény + gyorstipp, FTP
+  deploy-összefoglaló), a teljes ui-extras készlet **56/56**, `check-plugin.mjs`
+  szótár-paritás 334/334, `node --check` OK. **Korlát (kimondva):** az
+  újraindítás után a `pwsh` **eszköz nem válaszol** (minden hívás 120 s után
+  időtúllépés, üres kimenet); a mérések ezért a **terminálpanelen** futottak (a
+  DSH munkaterületen), és a kiszolgált bundle ellenőrzése a `browser` tool `fetch`
+  + `new Function` útján történt. Ha a `pwsh` a következő munkamenetben is néma,
+  azt előbb ki kell vizsgálni (nem a plugin hibája).
 
 - `2026-11-27` (Sáv 1: `dsh-sandbox-sentinel` — a néma sandbox-hibák jelzőtáblája) —
   **a felhasználó jelezte egy Vector-munkamenetre (`765b76d2`, „240Hz kijelző hiba

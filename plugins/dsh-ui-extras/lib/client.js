@@ -1508,11 +1508,13 @@ window.__ModuleLoader__.load({
       // ── beágyazott repók (2026-11-29) ───────────────────────────────────
       // A felhasználó a képen egy „köztes master” sort látott
       // (`…\tools\nav-online-invoice (master)`, januári committal) magyarázat
-      // nélkül. A host most megmondja a repó SZEREPÉT; itt csak feliratozzuk.
+      // nélkül. A host megmondja a repó SZEREPÉT; a felület csak egy rövid
+      // jelvényt rajzol, a magyarázat GYORSTIPP (`title`) — 2026-11-29, második
+      // felhasználói észrevétel: „a többosoros tájékoztató szövegek indokolatlanok,
+      // a használhatóságot rombolják”.
       "gitMainRepoBadge": "ez a munkaterület repója",
       "gitMainRepoHint": "A Commit / Push / FTP deploy / Kiadás gombok EHHEZ a repóhoz tartoznak (a munkaterület gyökere).",
       "gitNestedBadge": "beágyazott repo",
-      "gitNestedGitlinkBadge": "beágyazott repo (rögzített commit)",
       "gitNestedExplain": "Külön git-repó a munkaterületen belül — NEM a munkaterület saját repója, ezért a fenti gombok nem rá vonatkoznak. Az ága és a commitjai a saját állapotát mutatják (ez nem deploy-bejegyzés).",
       "gitNestedOrigin": "eredet: {origin}",
       "gitNestedShallow": "sekély másolat (a klónozáskori állapot)",
@@ -1520,8 +1522,13 @@ window.__ModuleLoader__.load({
       "gitNestedIgnoredNote": "a fő repó kizárja (gitignore): idegen függőség másolata",
       "gitNestedOwn": "külön eszköz a munkaterületen",
       "gitFtpBlockHint": "Ez a blokk a TÁRHELYRE FELTÖLTÉS állapota (profil + előnézet), nem a repók commit-listája — a fenti sorok a git-repók commitjai.",
-      "gitFtpLastDeploy": "utolsó feltöltött commit: {sha}",
-      "gitFtpNoDeploy": "még nem volt feltöltés ezzel a profillal",
+      "gitFtpLastDeploy": "utolsó feltöltés: {sha}",
+      "gitFtpNoDeploy": "még nem volt feltöltés",
+      // A HOST-verzió jelzése: a commit-névadás a HOSTON fut, ezért a régi
+      // build (a futó Harness a bootkor tölti be a host kódot) még a régi,
+      // mappa-címkés üzenetet adja. EGY rövid sor + gyorstipp (2026-11-29).
+      "gitHostOldHintShort": "A host még a régi build — az új commit-névadás újraindítás után él.",
+      "gitHostOldHint": "A host még a RÉGI build: az automatikus commit-üzenet most a régi, általános címkéket adja (mappanevek). Az új névadás (dokumentum-cím) a Harness következő indításától él — ⚙ → „A Harness újraindítása”. Új beszélgetés ehhez NEM elég: a host kód a Harness indulásakor töltődik be.",
       "langEnglish": "Angol nyelv",
       "ghTitle": "GitHub",
       "ghNotInstalled": "A GitHub CLI (gh) nincs telepítve a gépen.",
@@ -1847,10 +1854,11 @@ window.__ModuleLoader__.load({
       "gitCommitLangToggle": "The commit message is written in {lang} in THIS workspace (the setting is per workspace). Click to switch.",
       "gitStatusTooltip": "↑ commits waiting to be pushed\n↓ commits on the remote branch\n\nThese are commit counts, not file counts. The \"to commit\" number shows how many files go into the next commit.",
       // ── nested repositories (2026-11-29) ───────────────────────────────
+      // A long explanation never takes space in the panel: the badge carries it
+      // as a tooltip (`title`). User rule, 2026-11-29.
       "gitMainRepoBadge": "this workspace's repo",
       "gitMainRepoHint": "The Commit / Push / FTP deploy / Release buttons belong to THIS repository (the workspace root).",
       "gitNestedBadge": "nested repo",
-      "gitNestedGitlinkBadge": "nested repo (recorded commit)",
       "gitNestedExplain": "A separate git repository inside the workspace — NOT the workspace's own repo, so the buttons above do not act on it. Its branch and commits show that repository's own state (not a deploy record).",
       "gitNestedOrigin": "origin: {origin}",
       "gitNestedShallow": "shallow clone (state at clone time)",
@@ -1858,8 +1866,10 @@ window.__ModuleLoader__.load({
       "gitNestedIgnoredNote": "excluded by the main repo (gitignore): a vendored dependency",
       "gitNestedOwn": "a separate tool inside the workspace",
       "gitFtpBlockHint": "This block is the UPLOAD state (profile + preview), not the repositories' commit list — the rows above are git commits.",
-      "gitFtpLastDeploy": "last uploaded commit: {sha}",
-      "gitFtpNoDeploy": "no upload with this profile yet",
+      "gitFtpLastDeploy": "last upload: {sha}",
+      "gitFtpNoDeploy": "no upload yet",
+      "gitHostOldHintShort": "The host is still the old build — the new commit naming goes live after a restart.",
+      "gitHostOldHint": "The host is still the OLD build: the automatic commit message uses the old, generic folder labels. The new naming (document titles) goes live on the next Harness start — ⚙ → \"Restart the Harness\". A new conversation is NOT enough: the host code is loaded when the Harness starts.",
       "langEnglish": "English language",
       "ghTitle": "GitHub",
       "ghNotInstalled": "The GitHub CLI (gh) is not installed on this machine.",
@@ -5048,17 +5058,18 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
      * mezőkből számol, ezért a bundle-ból tesztelhető).
      *
      * MIÉRT: a host a `/ui-extras/git` válaszban megmondja a repó szerepét
-     * (`role` = `main` | `gitlink` | `vendor` | `nested`). A felhasználó a képen
-     * egy „köztes master” sort látott (`…\tools\nav-online-invoice (master)`,
-     * januári committal) minden magyarázat nélkül; ez a függvény készíti a
-     * jelvényt és a VISIBLE magyarázatot.
+     * (`role` = `main` | `gitlink` | `vendor` | `nested`).
+     *
+     * FELHASZNÁLÓI ELV (2026-11-29, második észrevétel): „többosoros tájékoztató
+     * szövegek … indokolatlan, a használhatóságot rombolja — gyorstippbe kell
+     * tenni”. Ezért a magyarázat CSAK a jelvény `title` (gyorstipp) szövegébe
+     * kerül; a sor NEM kap látható bekezdést. A jelvény maga rövid marad.
      *
      * TARTALÉK (régi host, `role` nélkül): a beágyazottságot a `root`
      * összevetésével is felismerjük, hogy a félreérthető sor MÁR AKKOR is
-     * feliratozva legyen, ha a host még a régi buildet futtatja. Az origin /
-     * sekély-másolat részletek ilyenkor hiányoznak (azokat a host adja).
+     * feliratozva legyen, ha a host még a régi buildet futtatja.
      *
-     * Visszatérés: `{ isMain, nested, badge, badgeHint, note }`.
+     * Visszatérés: `{ isMain, nested, badge, badgeHint }` (`badgeHint` = tooltip).
      */
     function repositoryRoleView(repository, index, t, root) {
       var repo = repository || {};
@@ -5070,6 +5081,8 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
       var isMain = !nested;
 
       if (nested) {
+        // A gyorstipp: a magyarázat + a tények, egy sorba fűzve (a felület nem
+        // foglal vele helyet).
         var facts = [translate("gitNestedExplain")];
         if (repo.originLabel) facts.push(translate("gitNestedOrigin", { origin: repo.originLabel }));
         if (repo.shallow) facts.push(translate("gitNestedShallow"));
@@ -5080,20 +5093,38 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
         return {
           isMain: false,
           nested: true,
-          badge: repo.gitlink ? translate("gitNestedGitlinkBadge") : translate("gitNestedBadge"),
-          badgeHint: facts.join(" · "),
-          note: facts.join(" · ")
+          badge: translate("gitNestedBadge"),
+          badgeHint: facts.join(" · ")
         };
       }
 
-      if (role === "" && !rootKnown) return { isMain: index === 0, nested: false, badge: "", badgeHint: "", note: "" };
+      if (role === "" && !rootKnown) return { isMain: index === 0, nested: false, badge: "", badgeHint: "" };
 
       return {
         isMain,
         nested: false,
         badge: translate("gitMainRepoBadge"),
-        badgeHint: translate("gitMainRepoHint"),
-        note: ""
+        badgeHint: translate("gitMainRepoHint")
+      };
+    }
+
+    /**
+     * Az FTP blokk fejlécének deploy-összefoglalója — TISZTA függvény.
+     *
+     * `text`: a felületre kerülő RÖVID szöveg („utolsó feltöltés: 7327802” vagy
+     * „még nem volt feltöltés”), `hint`: a gyorstipp, ami megmagyarázza, hogy ez
+     * a blokk a tárhelyre feltöltés állapota, nem a repók commit-listája.
+     * (2026-11-29: a hosszú magyarázat nem foglalhat helyet a panelben.)
+     */
+    function ftpDeploySummary(profile, t) {
+      var translate = typeof t === "function" ? t : function (key) { return key; };
+      var sha = profile && typeof profile.lastDeploySha === "string" ? profile.lastDeploySha.trim() : "";
+
+      return {
+        text: sha !== ""
+          ? translate("gitFtpLastDeploy", { sha: sha.slice(0, 7) })
+          : translate("gitFtpNoDeploy"),
+        hint: translate("gitFtpBlockHint")
       };
     }
 
@@ -5808,7 +5839,21 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
                 ]
               });
             })()
-            : null,          data.status === "loading" ? jsx.jsx("div", { children: t("balanceLoading") }) : null,
+            : null,
+          // A HOST-verzió jelzése (2026-11-29): a commit-névadás a HOSTON fut, a
+          // futó Harness viszont a bootkori kódot futtatja, ezért egy új
+          // beszélgetés nem hozza be a javítást. Ha a git-válaszban nincs `role`
+          // mező (a 2026-11-29-i host új mezője), a host régi.
+          // FELHASZNÁLÓI ELV: EGY rövid sor, a magyarázat gyorstippben — a panel
+          // nem foglal helyet többosoros tájékoztatással.
+          data.status === "ready" && repositories.length > 0 && typeof repositories[0].role !== "string"
+            ? jsx.jsx("div", {
+              title: t("gitHostOldHint"),
+              style: { marginTop: "-2px", marginBottom: "4px", opacity: 0.8, fontSize: "11px", lineHeight: "15px", color: "#fcd34d" },
+              children: t("gitHostOldHintShort")
+            })
+            : null,
+          data.status === "loading" ? jsx.jsx("div", { children: t("balanceLoading") }) : null,
           data.status === "error" ? jsx.jsx("div", { children: t("gitError") + data.error }) : null,
           data.status === "ready" && repositories.length === 0
             ? jsx.jsx("div", { children: t("gitNoRepositories") })
@@ -5856,14 +5901,6 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
                       : null
                   ]
                 }),
-                // A beágyazott repó magyarázata VISIBLE szövegként is (nem csak
-                // tooltipben): a felhasználó kérdése épp az volt, mi ez a sor.
-                view.note !== ""
-                  ? jsx.jsx("div", {
-                    style: { marginTop: "2px", opacity: 0.7, fontSize: "11px", lineHeight: "15px" },
-                    children: view.note
-                  })
-                  : null,
                 repository.ok === false ? jsx.jsx("div", { style: { opacity: 0.8 }, children: repository.error }) : null,
                 repository.ok
                   ? jsx.jsx("ul", {
@@ -5898,6 +5935,10 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
               var uploads = pending ? pending.filter(function (file) { return file.action !== "delete"; }) : [];
               var deletes = pending ? pending.filter(function (file) { return file.action === "delete"; }) : [];
               var totalBytes = pending ? pending.reduce(function (sum, file) { return sum + (Number(file.size) || 0); }, 0) : 0;
+              // A fejléc deploy-összefoglalója tiszta függvényből jön (tesztelt):
+              // a hosszú magyarázat CSAK gyorstipp (`hint`), a felületre rövid
+              // szöveg (`text`) kerül (2026-11-29, felhasználói elv).
+              var deploy = ftpDeploySummary(ftpProfile, t);
               return jsx.jsxs("div", {
                 style: { marginTop: "12px", paddingTop: "8px", borderTop: "1px solid var(--dsw-alias-border-l2, rgba(255,255,255,0.14))" },
                 children: [
@@ -5908,6 +5949,15 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
                       jsx.jsx("span", { style: { opacity: 0.85, fontSize: "12px" }, children: ftpProfile.name || ftpProfile.id }),
                       jsx.jsx("code", { style: { opacity: 0.8, fontSize: "12px" }, children: (ftpProfile.user ? ftpProfile.user + "@" : "") + ftpProfile.host + ":" + ftpProfile.port }),
                       jsx.jsx("span", { style: { opacity: 0.75, fontSize: "12px" }, children: "→ " + ftpProfile.remoteRoot }),
+                      // A deploy-állapot EGY rövid elemként, a fejléc-sorban: a
+                      // magyarázat (miért ez a blokk, mit jelent a szám) CSAK
+                      // gyorstippben — a panel nem foglal helyet többosoros
+                      // tájékoztatással (2026-11-29, felhasználói elv).
+                      jsx.jsx("span", {
+                        title: deploy.hint,
+                        style: { opacity: 0.8, fontSize: "12px", whiteSpace: "nowrap" },
+                        children: deploy.text
+                      }),
                       jsx.jsx("button", {
                         type: "button",
                         onClick: function () { loadFtpPreview(ftpProfile.id); },
@@ -5916,16 +5966,6 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
                       })
                     ]
                   }),
-                  // MIÉRT: a felhasználó a képen a repó-sorok ALATT látta ezt a
-                  // blokkot, és a januári commitot (a beágyazott repo utolsó
-                  // commitját) „deploynak” nézte. Ezért a blokk kimondja, hogy a
-                  // feltöltés állapotáról szól, ÉS megmutatja, melyik commit van
-                  // fent (a profil `lastDeploySha` mezője) — ez az egyetlen hely,
-                  // ahol deploy-állapot látszik.
-                  jsx.jsx("div", { style: { marginTop: "2px", opacity: 0.7, fontSize: "11px", lineHeight: "15px" }, children: t("gitFtpBlockHint") }),
-                  jsx.jsx("div", { style: { marginTop: "1px", opacity: 0.8, fontSize: "11px" }, children: ftpProfile.lastDeploySha
-                    ? t("gitFtpLastDeploy", { sha: String(ftpProfile.lastDeploySha).slice(0, 7) })
-                    : t("gitFtpNoDeploy") }),
                   ftpPreview === null
                     ? jsx.jsx("div", { style: { marginTop: "4px", opacity: 0.7 }, children: t("commonLoading") })
                     : ftpPreview.ok !== true
@@ -11290,6 +11330,7 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
     // kiderüljön — MÉRT HIBA 2026-11-16, a panel elszállt.
     exports.GitPanel = GitPanel;
     exports.repositoryRoleView = repositoryRoleView;
+    exports.ftpDeploySummary = ftpDeploySummary;
     // The locale readers are exported so tools/check-plugin.mjs can pin them
     // against the real `getLocale()` snapshot shape: reading a snapshot as a
     // plain id is what made the language button start on the wrong branch.

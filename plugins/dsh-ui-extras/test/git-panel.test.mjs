@@ -134,11 +134,15 @@ test("ui-extras: a Git panel renderel profil nélküli munkaterületre is", () =
 
 /**
  * A beágyazott repó sora (2026-11-29, felhasználói észrevétel): a panel eddig
- * ugyanúgy rajzolta ki, mint a munkaterület saját repóját. Itt a szerkezet
- * (jelvény + VISIBLE magyarázat) a MÉRT esettel: NAV Online-Invoice klón,
- * `master`, 2026-01-05-i commit, gitlink, sekély másolat.
+ * ugyanúgy rajzolta ki, mint a munkaterület saját repóját. A MÉRT eset: NAV
+ * Online-Invoice klón, `master`, 2026-01-05-i commit, gitlink, sekély másolat.
+ *
+ * MÁSODIK észrevétel ugyanaznap: „a többosoros tájékoztató szövegek
+ * indokolatlanok, a használhatóságot rombolják — gyorstippbe kell tenni”. Ezért
+ * a magyarázat CSAK a jelvény `title`-je (`badgeHint`), a sor nem kap látható
+ * bekezdést (`note` mező nincs is).
  */
-test("ui-extras: a beágyazott repo jelvénye és magyarázata (mért NAV eset)", () => {
+test("ui-extras: a beágyazott repo jelvénye rövid, a magyarázat gyorstippben (mért NAV eset)", () => {
   const { exported } = loadBundle();
   // A stub fordító a kulcsot ÉS az átadott értékeket is kiírja, hogy az origin
   // bekerülése látható legyen (a valódi `t` helyettesíti a {origin} helyőrzőt).
@@ -155,10 +159,29 @@ test("ui-extras: a beágyazott repo jelvénye és magyarázata (mért NAV eset)"
     originLabel: "github.com/nav-gov-hu/Online-Invoice",
   }, 1, t);
   assert.equal(view.nested, true);
-  assert.equal(view.badge, "gitNestedGitlinkBadge");
-  assert.match(view.note, /github\.com\/nav-gov-hu\/Online-Invoice/u);
-  assert.match(view.note, /gitNestedShallow/u);
-  assert.match(view.note, /gitNestedGitlinkNote/u);
+  // A jelvény rövid (nincs „(rögzített commit)” toldalék), a magyarázat tooltip.
+  assert.equal(view.badge, "gitNestedBadge");
+  assert.equal(view.note, undefined, "nincs látható magyarázat-bejegyzés");
+  assert.match(view.badgeHint, /github\.com\/nav-gov-hu\/Online-Invoice/u);
+  assert.match(view.badgeHint, /gitNestedShallow/u);
+  assert.match(view.badgeHint, /gitNestedGitlinkNote/u);
+});
+
+test("ui-extras: az FTP blokk deploy-összefoglalója rövid, a magyarázat gyorstippben", () => {
+  const { exported } = loadBundle();
+  const t = (key, values) => (values && Object.keys(values).length > 0
+    ? String(key) + "(" + JSON.stringify(values) + ")"
+    : String(key));
+  // Mért eset (2026-11-29): utolsó feltöltött commit `7327802`.
+  const withSha = exported.ftpDeploySummary({ lastDeploySha: "73278021f0e9d6b0a1c2d3e4f5a6b7c8d9e0f1a2" }, t);
+  assert.match(withSha.text, /^gitFtpLastDeploy\(/u);
+  assert.match(withSha.text, /7327802/u);
+  assert.ok(withSha.text.length < 60, "a felületre kerülő szöveg rövid");
+  assert.equal(withSha.hint, "gitFtpBlockHint", "a magyarázat gyorstippben van");
+  // Profil feltöltés nélkül.
+  assert.equal(exported.ftpDeploySummary({}, t).text, "gitFtpNoDeploy");
+  assert.equal(exported.ftpDeploySummary(null, t).text, "gitFtpNoDeploy");
+  assert.equal(exported.ftpDeploySummary({ lastDeploySha: 42 }, t).text, "gitFtpNoDeploy");
 });
 
 test("ui-extras: a fő repó és a vendor repo jelölése, valamint a régi host", () => {
@@ -167,7 +190,7 @@ test("ui-extras: a fő repó és a vendor repo jelölése, valamint a régi host
   const root = "D:\\Herd\\termeszetgyogyaszoktatas-L12";
   const main = exported.repositoryRoleView({ role: "main", nested: false, path: root }, 0, t, root);
   assert.equal(main.badge, "gitMainRepoBadge");
-  assert.equal(main.note, "");
+  assert.equal(main.badgeHint, "gitMainRepoHint");
   // Régi host: nincs `role` mező, de a gyökér és az útvonal egyezik → fő repó.
   const legacy = exported.repositoryRoleView({ path: root, ok: true }, 0, t, root);
   assert.equal(legacy.nested, false);
@@ -177,7 +200,7 @@ test("ui-extras: a fő repó és a vendor repo jelölése, valamint a régi host
   const legacyNested = exported.repositoryRoleView({ path: root + "\\tools\\nav-online-invoice", ok: true }, 1, t, root);
   assert.equal(legacyNested.nested, true);
   assert.equal(legacyNested.badge, "gitNestedBadge");
-  assert.match(legacyNested.note, /gitNestedExplain/u);
+  assert.match(legacyNested.badgeHint, /gitNestedExplain/u);
   // Gyökér nélkül (a füst-teszt esete) nincs jelvény.
   const noRoot = exported.repositoryRoleView({ path: "D:\\projekt", ok: true }, 0, t, "");
   assert.equal(noRoot.badge, "");
@@ -188,5 +211,5 @@ test("ui-extras: a fő repó és a vendor repo jelölése, valamint a régi host
   // Kizárt (gitignore-olt) beágyazott klón: VENDOR magyarázat.
   const vendor = exported.repositoryRoleView({ role: "vendor", nested: true, ignoredByParent: true }, 1, t, root);
   assert.equal(vendor.badge, "gitNestedBadge");
-  assert.match(vendor.note, /gitNestedIgnoredNote/u);
+  assert.match(vendor.badgeHint, /gitNestedIgnoredNote/u);
 });

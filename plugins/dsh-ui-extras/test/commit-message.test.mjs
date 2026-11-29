@@ -97,6 +97,28 @@ test("commit-message: sok fájl és nincs dokumentum → területek DARABSZÁMMA
   assert.match(subject, /^Frissítés: alkalmazáslogika \(9\), tesztek \(2\) — 11 fájl \(2026-11-27\)$/u);
 });
 
+test("commit-message: ha ugyanaz a cím jönne ki, mint a legutóbbi commitnál, részletekkel egészül ki", () => {
+  // Mért eset (2026-11-29, L12): három egymás utáni commit ugyanabból a
+  // dokumentumból — azonos tárgy helyett terület + fájlszám.
+  const input = {
+    paths: [
+      "docs/BBB_FELVETEL_VAGAS.hu.md",
+      "tools/video-server/bbb-trim.py",
+      "tools/video-server/README.md",
+    ],
+    lang: "hu",
+    docTitles: [{ path: "docs/BBB_FELVETEL_VAGAS.hu.md", title: "# BBB felvétel vágása" }],
+    date,
+  };
+  const first = buildCommitSubject(input);
+  assert.equal(first, "BBB felvétel vágása");
+  const second = buildCommitSubject({ ...input, previousSubject: first });
+  assert.match(second, /^BBB felvétel vágása — .+ · 3 fájl · 2026-11-27$/u);
+  assert.notEqual(second, first, "a két tárgy megkülönböztethető");
+  // Ha a legutóbbi commit MÁS tárgyú, nincs toldás.
+  assert.equal(buildCommitSubject({ ...input, previousSubject: "más téma" }), "BBB felvétel vágása");
+});
+
 test("commit-message: angol mód (nyilvános repó) angol szöveget és fájlszámot ad", () => {
   const subject = buildCommitSubject({
     paths: ["plugins/dsh-heap-guard/lib/memory.js", "tools/harness-memory.mjs"],
