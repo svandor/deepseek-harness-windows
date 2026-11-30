@@ -1,0 +1,22 @@
+{
+  "name": "dsh-settlement-guard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A háttér-ágens lezárási közlése ne legyen a kör válasza: a szülő saját leállítási kérése miatti közlés nem indít modell-lépést.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./guard": "./lib/guard.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node test/guard.test.mjs && node test/plugin.test.mjs"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.0.2"
+  },
+  "license": "MIT"
+}

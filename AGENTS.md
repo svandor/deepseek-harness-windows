@@ -404,6 +404,62 @@ tömörítés után is meglegyenek.
 
 ## 4. Változásnapló
 
+- `2026-11-30` (a háttér-ágens lezárási közlése ne legyen a kör válasza — `dsh-settlement-guard`) —
+  **a felhasználó (kép a beszélgetésről, L12 „Chatbot működése és biztonsága”): „ezt a választ
+  adta az ágens egy hiba miatt, javítsd a dsh hibáját”.** A képen a kérdés
+  („hogy működik most pontosan a chatbot a weboldalon? mit tud és mit nem, mit kell fejleszteni
+  rajta, vannak-e biztonsági kockázat?”) után **egyetlen** assistant-válasz állt: „A leállítás
+  megtörtént, a háttér-ágens nem végzett további munkát. Ez a válaszon nem változtat: …”.
+  (1) **MÉRT OK (a valódi session-naplóból, `session-527f92d1`):** a szülő a **1/42. lépésben**
+  elkészítette a teljes választ (`assistant/message` 05:30:21.635Z, „Végigmentem a kódon és az
+  éles működésen is. …”), miután a **saját** `interrupt_agent` hívásaival leállította a két
+  gyerekét (05:30:00.1Z és 05:30:01.4Z, `agent/inbox/spliced` → user-üzenet). A **1/43.
+  lépésben** megérkezett a második közlés, a modell erre „válaszolt” (05:30:25.420Z): „A
+  leállítás megtörtént, …” — és **mivel a felület a kör utolsó assistant-üzenetét mutatja**, ez
+  lett a látható válasz. A felhasználó ezért írta 07:25-kor: „nem kaptam választ” (a 2. körben
+  az ágens újra kiadta a választ). A hiba **nem** a modellé és nem a sandboxé.
+  (2) **GYÖKÉR-OK a DSH-ban:** a `@deepseek-ai/dsh-subagent` `notifySettlement()` a lezárulást
+  `createSettlementMessage()`-dzsel **user-szerepű** üzenetként adja át
+  (`source.kind: 'subagent-settled'`, `form: 'notice'`), futó körben `sendWaking(parent,
+  message, 'steer')`-rel a **következő lépésbe** csúsztatva; a `dsh-agent-loop` ezt a lépés
+  belépő üzeneteként adja a modellnek, a kör „válasza” pedig az utolsó szöveges üzenet. Nincs
+  rá config-kapcsoló.
+  (3) **A CSAPDA, amit a napló mutatott meg:** a közlés a **1/42. lépésben is** ott volt — abban a
+  lépésben, amelyikben a **valódi válasz** megszületett. Egy „közlés → nyeld el” szabály tehát a
+  valódi választ tüntette volna el (rosszabb, mint az eredeti hiba); ezt a replay ki is mutatta.
+  Ezért a döntés feltétele a kör **állapota** is.
+  (4) **MEGVALÓSÍTÁS — új plugin `plugins\dsh-settlement-guard`:** a `agent/pre-step` vízesésben
+  (a DSH hivatalos „replace the messages that enter it” pontja) `{kind:'enter', messages: []}`
+  döntést ad, de **csak** ha: (a) a lépés kizárólag `subagent-settled` közléseket tartalmaz (a
+  plugin-forrású rendszer-kontextus mellett), (b) mindegyik olyan gyerekről szól, amelyet **ez a
+  szülő** a saját `interrupt_agent` hívásával állított le (`session/event` → `tool/call`,
+  tartalékul `tools/post-execute`), és (c) a kör **már befejezte a munkáját** (a `session/event`
+  → `assistant/message` alapján az utolsó assistant-üzenet szöveg volt, tool-hívás nélkül).
+  Minden más eset **változatlan**: a magától végző gyerek jelentése (a delegálás lényege), a
+  hiba/keret-elfogyás közlése, a valódi felhasználói input, az ismeretlen alak, a `reject`
+  döntés — és a mért 1/42. lépés. Minden ág `try/catch` → hiba esetén `next()`, a bootot nem
+  állítja meg; a nyilvántartó session-önként izolált, korlátos (500 bejegyzés / 256 session) és
+  lejáró (15 perc).
+  (5) **MÉRVE:** `test\guard.test.mjs` **21/21** (a mért szövegekkel; külön eset a 1/42.
+  „még dolgozik” és az 1/43. „lezárt” állapotra), `test\plugin.test.mjs` **12/12** (hamis ctx:
+  a mért eset újrajátszása, session-izoláció, hibás bemenet, `enabled:false`), `node --check`
+  OK. **Valódi naplón újrajátszva** (`node tools\settlement-replay.mjs <session>`):
+  `STEP 1/42 → PASSED-THROUGH` (a valódi válasz megmarad), `STEP 1/43 → SUPPRESSED`,
+  `CONTROL_PASSTHROUGH=true`, `SUPPRESSIONS=1`, `VERDICT=OK`.
+  (6) **TELEPÍTVE:** junction `~\.dsh\profiles\node_modules\dsh-settlement-guard` → a repó
+  pluginja, és `- id: settlement-guard` a
+  `~\.dsh\.agent-presets\standard-free\agent.cordis.yml` végén (mentés:
+  `agent.cordis.yml.bak-20261130-084305`); `install.ps1` → **6/6 ellenőrzés zöld**
+  (`node tools\check-settlement-guard.mjs`), a preset YAML érvényes (a bejegyzés a 369–370. sor).
+  **Érvénybe lépés: a következő Harness-indításnál** (§1.5 — a futó Harness-t nem indítottuk
+  újra).
+  (7) **FÁJLOK:** új `plugins\dsh-settlement-guard\` (`package.json`, `lib\guard.js`,
+  `lib\index.js`, `test\guard.test.mjs`, `test\plugin.test.mjs`, `install.ps1`, `README.md`), új
+  `tools\check-settlement-guard.mjs`, új `tools\settlement-replay.mjs`.
+  (8) **NYITOTT (upstream):** a lezárási közlés ne user-szerepű „steer” legyen (vagy a hurok ne
+  a közlésre adott választ tekintse a kör válaszának), illetve a felület ne csak az utolsó
+  assistant-üzenetet mutassa. A plugin ezt addig kerüli meg, amíg a futó engine nem változik.
+
 - `2026-11-29` (Git panel: informatív commit-üzenet + a beágyazott repó feliratozása) —
   **a felhasználó képe a Git panelről: „nem elégségesek a commit címkék. volt már,
   hogy jól működött az automatikus commit névadás, de a képen láthatod, hogy ez most
