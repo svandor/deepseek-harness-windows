@@ -21,7 +21,7 @@
  * szövege, kimenet a hozzá tartozó magyarázat + a konkrét teendő.
  */
 
-/** @typedef {"pipe-capture"|"msys-sh"|"schannel-tls"|"chromium-sandbox"|"node-spawn"|"sandbox-write"|"access-denied-hu"} SandboxClass */
+/** @typedef {"pipe-capture"|"msys-sh"|"schannel-tls"|"chromium-sandbox"|"node-spawn"|"sandbox-write"|"access-denied-hu"|"confined-timeout"} SandboxClass */
 
 /**
  * @typedef {object} SandboxHit
@@ -127,6 +127,24 @@ const RULES = [
       'egyszeri eszkaláció indoklással.',
     escalate: false,
     match: (text) => /hozzáférés megtagadva/iu.test(text) || /a hozzáférés megtagadva/iu.test(text)
+  },
+  {
+    id: 'confined-timeout',
+    title: 'Üres kimenet + időtúllépés — nem lassú parancs, hanem a sandbox-os pwsh-út elakadása.',
+    body:
+      'MÉRVE (2026-11-30): a harness `workspace-write` módban a `pwsh` hívást a sandbox-ACL runneren át indítja, ' +
+      'és az út a HARNES oldalán akad el: a hívás ÜRES kimenettel fut a timeoutig, még `hi`-ra is. ' +
+      'Ugyanaz a pwsh a sandboxon KÍVÜL azonnal válaszol (PowerShell 7.7.0, 1 s), a runner + restricted token + ACL ' +
+      'lánc önmagában is 0,6 s — tehát NEM a parancsod hibás, és nem kell másik shellre (terminálpanelre) váltani. ' +
+      'Teendő: ha a parancs triviális volt, EGYSZER ismételd meg UGYANAZT. Ha a hívás eszkalációt kínál ' +
+      '(`[sandbox: escalation available …]`), akkor `sandbox_permissions: "danger-full-access"` + `justification` mezővel ' +
+      '(a deployment standing approvalje auto-allowed); ha viszont a tool azt válaszolja, hogy „not available in this ' +
+      'composition", akkor a deployment már sandbox NÉLKÜL futtatja a pwsh-t — a mezőt NE állítsd, a parancs magától megy. ' +
+      'Ha a parancs tényleg hosszú volt (telepítés, build), ne ismételd: növeld a `timeoutMs`-t, vagy futtasd ' +
+      '`run_in_background`-dal. Ismétlési lavinát ne indíts: egy ilyen hívás 120 s-ot visz el.',
+    escalate: true,
+    // Csak a pontos, mért alak: timeout ÉS semmilyen kimenet. A „lassú parancs" így nem téves pozitív.
+    match: (text) => /\[timed out after \d+ms\]/iu.test(text) && /\(no output\)/iu.test(text)
   }
 ];
 
@@ -174,6 +192,8 @@ export const PLAYBOOK =
   '2) HTTPS: `curl`/`Invoke-WebRequest`/HttpClient → `SEC_E_NO_CREDENTIALS` (schannel). Helyette: `web_fetch`, `node -e "fetch(...)"`, `gh`.\n' +
   '3) Böngésző: a Chromium a sandboxban nem indul (mojo/crashpad) — használd a `browser` toolt (open/read/click/type/shot/download).\n' +
   '4) git SSH: `GIT_SSH=C:\\Windows\\System32\\OpenSSH\\ssh.exe` (a shell-alapú `core.sshCommand` elhal). A repók SSH remote-on vannak.\n' +
+  '5) Ha a `pwsh` ÜRES kimenettel időtúllépést ad (még `hi`-ra is), az a sandbox-os végrehajtás elakadása, NEM lassú parancs: ' +
+  'EGYSZER ismételd meg UGYANAZT (ha a kimenet eszkalációt kínál: `sandbox_permissions:"danger-full-access"` + indoklással); terminálpanelre ne válts.\n' +
   'Eszkaláció (`sandbox_permissions`) csak a MUNKATERÜLETEN KÍVÜLI ÍRÁSHOZ kell, egyszer, indoklással.';
 
 /** A felismert osztályok listája (a tesztek és a dokumentáció miatt). */

@@ -34,6 +34,14 @@ const TRAY_HEARTBEAT = join(STATE_DIR, "tray.heartbeat");
 const TRAY_PID = join(STATE_DIR, "tray.pid");
 const RESTART_REQUEST = join(STATE_DIR, "restart-request");
 
+/**
+ * A harness V8 JS-heap plafonja. UGYANAZ az érték, amit a tálca ad
+ * (`src\DshTray.cs`, `HarnessHeapFlags`): a 2026-11-23-i OOM után a harness
+ * 8 GB plafonnal indul. E nélkül a GUI-ból újraindított process visszaesett a
+ * Node alap 4288 MB-jára (mért boot-rekord: 2026-11-29 08:55).
+ */
+const HARNESS_HEAP_FLAG = "--max-old-space-size=8192";
+
 const [, , portArg, dshBin, dshHome, delayArg] = process.argv;
 const port = Number(portArg) || 3080;
 // Long enough for the response to leave the server socket, short enough that
@@ -113,7 +121,13 @@ function startServer() {
     outFd = "ignore";
     errFd = "ignore";
   }
-  const child = spawn("node", [dshBin, "web", "--host", "127.0.0.1", "--port", String(port), "--no-open"], {
+  // A tálca ugyanezt a V8-plafont adja a harnessnek (src\DshTray.cs,
+  // HarnessHeapFlags, 2026-11-23-i OOM-védelem). Ez az út eddig ELVESZETTE a
+  // flaget: a GUI-ból újraindított process telemetria-boot rekordja 4288 MB-os
+  // plafont mutatott 8384 helyett (MÉRVE: 2026-11-29 08:55-i boot,
+  // state\harness-memory.jsonl), azaz a heap-védelem minden ⚙-újraindítás után
+  // NÉMÁN kikapcsolt. A Node a flaget a szkript ELŐTT várja, ezért itt a helye.
+  const child = spawn(process.execPath, [HARNESS_HEAP_FLAG, dshBin, "web", "--host", "127.0.0.1", "--port", String(port), "--no-open"], {
     detached: true,
     stdio: ["ignore", outFd, errFd],
     windowsHide: true,

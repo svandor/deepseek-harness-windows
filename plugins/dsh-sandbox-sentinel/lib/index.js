@@ -8,7 +8,7 @@
  * `cmd /c "… > fájl"` alakban azonnal működött.
  *
  * MIT TESZ:
- *   1) `tools/post-execute`: ha a tool-kimenet a hét mért hibaosztály valamelyike,
+ *   1) `tools/post-execute`: ha a tool-kimenet a nyolc mért hibaosztály valamelyike,
  *      a kimenet VÉGÉRE fűz egy konkrét, másolható teendőt (magyarul) — így a
  *      modell a következő lépésben már a helyes alakot látja.
  *   2) `agent/session-start`: rövid súgót injektál (tömörítés után is meglegyen).

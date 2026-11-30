@@ -87,6 +87,8 @@ import { buildCommitSubject, isDocPath } from "./commit-message.js";
 // A repó-sorok SZEREPE (fő repó / beágyazott / gitlink / vendor) szintén tiszta modul.
 import { classifyRepository, normalizeRepoPath } from "./repo-meta.js";
 
+import { pickReusableRun } from "./terminal-runs.js";
+
 /** Package root, used for the static asset directory. */
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -2452,7 +2454,7 @@ function runnablesOf(workspace) {
  * of a one-shot command runner. The command, when there is one, is the first
  * thing that shell reads.
  */
-function startRun(workspace, command) {
+function startRun(workspace, command, owner) {
   const id = "run-" + String(++runSequence);
   // A futás a KANONIKUS útvonalat kapja (junction-feloldás), különben ugyanaz a
   // projekt két külön terminál-fakként és két `runs.json`-rekordként élne.
@@ -2480,6 +2482,10 @@ function startRun(workspace, command) {
   const run = {
     id,
     workspace: cwd,
+    // A létrehozó MUNKAMENET (a terminal tool `clientId` mezője). Üres, ha a
+    // kérés nem hozta (régi kliens / a felhasználó a panelből indított terminált):
+    // ilyenkor a korábbi, csak-munkaterület szerinti viselkedés érvényes.
+    owner: typeof owner === "string" ? owner : "",
     command: command ?? "",
     label: command && command.length > 0 ? command : "shell",
     startedAt: new Date().toISOString(),
@@ -5320,6 +5326,9 @@ async function runMailboxAction(request) {
   const workspace = typeof request?.workspace === "string" && request.workspace.length > 0
     ? request.workspace
     : (lastRunWorkspace ?? process.cwd());
+  // A hívó munkamenet azonosítója (a terminal tool `clientId` mezője). Üres,
+  // ha a kérés nem hozta: ilyenkor a korábbi viselkedés érvényes.
+  const clientId = typeof request?.clientId === "string" ? request.clientId : "";
 
   if (action === "list") {
     return {
@@ -5335,11 +5344,27 @@ async function runMailboxAction(request) {
   }
 
   let run = latestLiveRun();
+  /** A hívó SAJÁT élő futása (csak ha a kérés hozott munkamenet-azonosítót). */
+  const ownedLive = () => {
+    if (clientId === "") return null;
+    const live = [...RUNS.values()].filter((candidate) => candidate.done !== true && candidate.owner === clientId);
+    return live.length > 0 ? live[live.length - 1] : null;
+  };
+  if (clientId !== "") {
+    const owned = ownedLive();
+    if (owned !== null) run = owned;
+  }
 
   if (action === "run") {
-    if (run === null || run.workspace !== workspace) {
-      const id = startRun(workspace, null);
+    // 2026-11-30: CSAK a SAJÁT munkamenet terminálját használjuk újra; a döntés
+    // tiszta függvényben van (`terminal-runs.js`, teszttel). clientId nélkül a
+    // korábbi viselkedés érvényes, ezért a felhasználó panelje nem törik el.
+    const reusable = pickReusableRun([...RUNS.values()], workspace, clientId);
+    if (reusable === null) {
+      const id = startRun(workspace, null, clientId);
       run = RUNS.get(id) ?? null;
+    } else {
+      run = reusable;
     }
     if (run === null) return { ok: false, error: "nem indult el a terminál" };
     lastRunWorkspace = workspace;

@@ -102,6 +102,33 @@ test("a bizonytalan esetekben NEM minősít át (csak jegyzetet fűz)", async ()
   assert.match(String(decision.content[1].text), /sandbox-sentinel/u);
 });
 
+test("a néma pwsh-időtúllépés jegyzetet kap, de NEM lesz hibává minősítve", async () => {
+  const { handlers } = setUp();
+  const TIMEOUT = { content: [{ type: "text", text: "(no output)\n[timed out after 90000ms]\n[exit code: 1]" }] };
+  const decision = await handlers.get("tools/post-execute")({ name: "pwsh", callId: "c-timeout" }, TIMEOUT, () => ({ kind: "accept" }));
+  // Szándékosan NEM `block`: egy lassú parancs is adhat üres kimenetet, ezért csak tanácsot adunk.
+  assert.equal(decision.kind, "accept");
+  assert.equal(decision.content.length, 2);
+  const note = String(decision.content[1].text);
+  assert.match(note, /sandbox-sentinel/u);
+  assert.match(note, /danger-full-access/u, "megadja a mért működő utat");
+  assert.match(note, /eszkaláció a helyes út/u, "eszkalációs esetként jelöli");
+  const lines = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(lines.at(-1).class, "confined-timeout");
+  assert.equal(lines.at(-1).kind, "hit");
+});
+
+test("a néma időtúllépés jegyzete nem szivárog fájl-tool kimenetére", async () => {
+  const { handlers } = setUp();
+  const TIMEOUT = { content: [{ type: "text", text: "(no output)\n[timed out after 90000ms]" }] };
+  let nextCalled = false;
+  await handlers.get("tools/post-execute")({ name: "write" }, TIMEOUT, () => {
+    nextCalled = true;
+    return { kind: "accept" };
+  });
+  assert.equal(nextCalled, true);
+});
+
 test("a normál kimenet változatlanul megy tovább", async () => {
   const { handlers } = setUp();
   const passthrough = { kind: "accept", content: [{ type: "text", text: "Everything up-to-date" }] };

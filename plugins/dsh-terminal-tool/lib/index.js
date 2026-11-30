@@ -123,22 +123,35 @@ async function sendRequest(request, timeoutMs) {
 /**
  * A `terminal` tool végrehajtása.
  * @param {object} args
+ * @param {object} [exec] a harness tool-végrehajtó kontextusa (agent/session)
  * @returns {Promise<{text: string}>}
  */
-async function executeTerminal(args) {
+async function executeTerminal(args, exec) {
   const action = String(args?.action ?? "output").toLowerCase();
   const command = typeof args?.command === "string" ? args.command : "";
   const workspace = typeof args?.workspace === "string" ? args.workspace : "";
   const waitMs = Math.min(Math.max(Number(args?.wait_ms ?? 3000), 200), 30000);
+
+  // A hívó MUNKAMENET azonosítója. MIÉRT KELL: a panel `RUNS` nyilvántartása a
+  // hoston él, és eddig CSAK a munkaterület szerint választott terminált — ezért
+  // két, UGYANABBAN a munkaterületen dolgozó munkamenet ugyanabba a shellbe írt
+  // (2026-11-30-án 27 párhuzamos shell, egymásba szúrt parancsokkal). A host e
+  // mezővel a SAJÁT futását keresi; ha hiányzik, a régi viselkedés marad.
+  const clientId = String(
+    exec?.agent?.session?.header?.id
+    ?? exec?.agent?.session?.id
+    ?? ""
+  );
 
   const request = {
     id: randomUUID(),
     action,
     command,
     workspace,
-    waitMs
+    waitMs,
+    ...(clientId !== "" ? { clientId } : {})
   };
-  diag(`kérés: ${action} id=${request.id}`);
+  diag(`kérés: ${action} id=${request.id}${clientId !== "" ? ` client=${clientId}` : ""}`);
   // Várakozás: az insert/output/stop azonnal válaszol, a run a kért ideig fut.
   const timeout = action === "run" ? waitMs + 8000 : 6000;
   const response = await sendRequest(request, timeout);

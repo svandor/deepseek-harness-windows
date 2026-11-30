@@ -92,16 +92,38 @@ test("a jegyzet kimondja, hogy nem kell eszkalálni", () => {
   assert.match(note, /cmd \/c/u);
 });
 
-test("a session-súgó rövid és tartalmazza a négy szabályt", () => {
-  assert.ok(PLAYBOOK.length < 1400, `a súgó rövid marad (${PLAYBOOK.length} karakter)`);
+test("a session-súgó rövid és tartalmazza az öt szabályt", () => {
+  // A korlát szándékosan laza: a lényeg, hogy a súgó ne vigyen el érdemi kontextust.
+  assert.ok(PLAYBOOK.length < 1700, `a súgó rövid marad (${PLAYBOOK.length} karakter)`);
   assert.match(PLAYBOOK, /NEM felhasználói üzenet/u);
   assert.match(PLAYBOOK, /pipe/u);
   assert.match(PLAYBOOK, /web_fetch/u);
   assert.match(PLAYBOOK, /browser/u);
   assert.match(PLAYBOOK, /GIT_SSH/u);
+  assert.match(PLAYBOOK, /danger-full-access/u, "az 5. szabály (néma pwsh) benne van");
 });
 
-test("a hét osztály mind létezik", () => {
+test("a MÉRT néma pwsh-időtúllépés a confined-timeout osztály (2026-11-30)", () => {
+  // A mért kimenet: semmi, csak a timeout-jelölő — ez volt minden parancsra, `hi`-ra is.
+  const text = "(no output)\n[timed out after 90000ms]\n[exit code: 1]";
+  const hit = classify(text);
+  assert.equal(hit?.id, "confined-timeout");
+  assert.equal(hit.escalate, true, "ez az az eset, amikor az egyszeri eszkaláció a helyes út");
+  assert.match(hit.body, /danger-full-access/u);
+  assert.match(hit.body, /terminálpanel/u, "kimondja, hogy nem kell panelre váltani");
+});
+
+test("a lassú, de KIMENETET adó parancs NEM confined-timeout (nincs téves pozitív)", () => {
+  for (const text of [
+    "Downloading packages...\npartial output\n[timed out after 120000ms]",
+    "[timed out after 120000ms]",
+    "(no output)\n[exit code: 0]"
+  ]) {
+    assert.equal(classify(text), undefined, text);
+  }
+});
+
+test("a nyolc osztály mind létezik", () => {
   assert.deepEqual(CLASS_IDS, [
     "pipe-capture",
     "msys-sh",
@@ -109,6 +131,7 @@ test("a hét osztály mind létezik", () => {
     "chromium-sandbox",
     "node-spawn",
     "sandbox-write",
-    "access-denied-hu"
+    "access-denied-hu",
+    "confined-timeout"
   ]);
 });

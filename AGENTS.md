@@ -404,6 +404,72 @@ tömörítés után is meglegyenek.
 
 ## 4. Változásnapló
 
+- `2026-11-30` (a `pwsh` tool némán elhalt minden parancsra — mérés, helyi javítás, upstream beadvány) —
+  **a felhasználó: „ma két repótól is kaptam a képen láthatóhoz hasonló szöveget (raider és
+  termeszetgyogyaszoktatas-L12). arra panaszkodnak, hogy a pwsh nem működik. nézd meg, hogy ez a friss
+  dsh állapota-e (talán még van függőben egy újraindítás). tegyél javaslatot a hiba javítására”**, majd
+  **„csináld a javasoltakat”.**
+  (1) **MÉRT OK (élő, ebben a munkamenetben):** a `pwsh` tool `workspace-write` módban **minden**
+  hívásra `(no output)` + timeout (90 s-nál mértem; az executor alap plafonja 120 s), **denial nélkül** —
+  ezért a dokumentált „denial → eszkaláció” kiút nem indul be. Ugyanaz a hívás
+  `danger-full-access`-szel **~1 s** (PowerShell 7.7.0), a sandbox-runner lánc pedig **harnesen kívül**
+  mindhárom alakban hibátlan: read-only **672 ms**, workspace-write **567 ms**, a harnes **azonos**
+  argv-jával (`--write-sid`/`--temp-write-sid`) **624 ms**, exit 0 (`state\acl-probe.mjs`,
+  `state\acl-probe2.mjs`). Tehát NEM a pwsh és NEM a sandbox-lánc a hibás: a hívás a **harnes oldalán**
+  akad el (dsh 0.1.5-rc.3); a vezető hipotézis a runner szinkron, korlát nélküli `waitForExit`-je a
+  `stdio: "inherit"` út mellett, konzol nélküli harnes processzből.
+  (2) **TERJEDELEM:** globális, nem repó-hiba — **27 párhuzamos terminál-shell** 6 munkaterületen, és a
+  közös panel miatt a munkamenetek **egymás** parancsait szúrják be (mért: saját diagnosztikai parancs
+  egy Raider-session `pull-live.ps1`-je mellé került). A `pwsh` standing approval utolsó automatikus
+  engedélyezése `2026-11-29T05:59:27Z` (5715 találat) — a hiba kezdete egybeesik a 2026-11-29-i
+  újraindítással. Függőben lévő **bináris** frissítés nincs (`bin\*.new` = 0; a `dsh-settlement-guard`
+  viszont a következő indításra vár).
+  (3) **MEGVALÓSÍTVA — helyi javítás, újraindítás NÉLKÜL:** a `~\.dsh\profiles\web\cordis.patch.yml`-ban
+  a `pwsh-sandbox` sor `disabled: true`, helyette `@deepseek-ai/dsh-pwsh-local`; a **fájl**-eszközök
+  sandboxolása változatlan (ellenőrizve: munkaterületen kívüli írás továbbra is elutasított, eszkalációt
+  kínálva). **MÉRVE: azonnali érvénybe lépés** (`patchReload: live`) — a beszúrás után a következő
+  `pwsh` hívás eszkaláció nélkül, ~1 s alatt lefutott. Mellékhatás: a `pwsh` toolnál megszűnt a
+  `sandbox_permissions` mező („not available in this composition"). Mentés:
+  `cordis.patch.yml.bak-20261130-181856`; visszaállítás = a blokk törlése + újraindítás.
+  (4) **MEGVALÓSÍTVA — a némaság megszüntetése:** új `confined-timeout` osztály a
+  `dsh-sandbox-sentinel`-ben (`lib\classify.js`): felismeri a `(no output)` + `[timed out after Nms]`
+  alakot, kimondja, hogy nem lassú parancs, és megadja a mért utat (eszkaláció, ha kínálják; ha nem,
+  a parancs magától megy); a session-súgó új 5. szabálya ugyanezt előzi meg. Szándékosan **nem**
+  `block`: egy lassú parancs is adhat üres kimenetet. Tesztek: `classify.test.mjs` **15/15**,
+  `plugin.test.mjs` **11/11**, `node --check` OK. Érvénybe lépés: a plugin-modul a futó processzben
+  már betöltődött, ezért a **következő harness-indításnál** (a súgó szövege addig a régi).
+  (5) **MEGVALÓSÍTVA — `restart-node.js` heap-flag:** a ⚙-újraindítás most
+  `spawn(process.execPath, ["--max-old-space-size=8192", dshBin, …])`-vel indít (mint a tálca); eddig a
+  boot-rekord **4288 MB** plafont mutatott a 8384 helyett (mért: 2026-11-29 08:55-i boot,
+  `state\harness-memory.jsonl`), azaz a 2026-11-23-i OOM-védelem minden GUI-újraindítás után néma volt.
+  (6) **UPSTREAM:** új `docs\PWSH-SANDBOX-UPSTREAM.md` — mérés, reprodukálható szondák, gyanús kódhelyek
+  (`runner.js` `waitForExit`, `dsh-sandbox-local` `confine`/`windowsAclRunnerArgv`, `dsh-pwsh-sandbox`
+  settlement) és a kért javítás (korlátos várakozás → 127 + `windows-acl-run: timed out`, hogy az
+  executor `SANDBOX_UNAVAILABLE`-t adjon a néma timeout helyett).
+  (7) **MEGVALÓSÍTVA — a terminál-panel megosztása:** a host `runMailboxAction()` eddig
+  `latestLiveRun()`-t + munkaterület-egyezést használt, munkamenet-azonosító nélkül, ezért két
+  munkamenet ugyanabba a shellbe írt. Most a `terminal` tool `clientId`-t (a hívó munkamenet id-je,
+  `exec.agent.session.header.id`) tesz a kérésbe, a host pedig **csak a saját** futását használja
+  újra; `clientId` nélkül a régi viselkedés marad (a felhasználó panelje nem törik). A döntés tiszta,
+  tesztelt függvényben: új `plugins\dsh-ui-extras\lib\terminal-runs.js` (`pickReusableRun`), új
+  `test\terminal-runs.test.mjs` **6/6**; a ui-extras készlet **62/62** (commit-message 16, git-panel 5,
+  hero-actions 1, model-seat 8, repo-meta 6, run-log 4, session-memory 8, terminal-runs 6, usage 8),
+  `node --check` OK. Módosítva: `plugins\dsh-terminal-tool\lib\index.js` (`executeTerminal(args, exec)`
+  + `clientId`), `plugins\dsh-ui-extras\lib\index.js` (`owner` mező, `startRun(workspace, command,
+  owner)`, `pickReusableRun`). **Érvénybe lépés: a következő harness-indításnál** (a host-plugin és a
+  toolkód a futó processzben már betöltődött).
+  (8) **MEGVALÓSÍTVA — külön, a javítás miatt előkerült hiba: a `git` használhatatlan a shellben.**
+  MÉRVE: a pwsh környezetében `GIT_CONFIG_COUNT=1` és `GIT_CONFIG_VALUE_0=false` van, de
+  **`GIT_CONFIG_KEY_0` hiányzik**, ezért MINDEN git parancs `error: missing config key GIT_CONFIG_KEY_0`
+  / `fatal: unable to parse command-line config` hibával áll le (a javítás előtt nem látszott, mert a
+  pwsh nem futott). A pár forrása a fájlokból nem azonosítható (nincs `.env`, a registry-ben csak
+  `GIT_SSH`/`GIT_SSH_VARIANT` van; a `PAGER`/`GIT_PAGER=cat` a `dsh-pwsh-local`-ból jön). ELLENŐRZÖTT
+  enyhítés: `Remove-Item Env:GIT_CONFIG_COUNT; Remove-Item Env:GIT_CONFIG_VALUE_0` után a git azonnal
+  működik (`git status`, `git log` → OK). Upstream: a `dsh-app-boot` env-whitelistje a `GIT_CONFIG_COUNT`
+  nevet átengedi, a `GIT_CONFIG_KEY_<n>`/`GIT_CONFIG_VALUE_<n>` neveket nem — a pár csonkán érkezik.
+  (9) **NYITOTT:** az upstream beadvány 1–4. pontja (`docs\PWSH-SANDBOX-UPSTREAM.md`) és a
+  `GIT_CONFIG_*` env-pár forrásának megtalálása.
+
 - `2026-11-30` (a háttér-ágens lezárási közlése ne legyen a kör válasza — `dsh-settlement-guard`) —
   **a felhasználó (kép a beszélgetésről, L12 „Chatbot működése és biztonsága”): „ezt a választ
   adta az ágens egy hiba miatt, javítsd a dsh hibáját”.** A képen a kérdés
