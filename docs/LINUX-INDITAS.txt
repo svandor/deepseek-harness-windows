@@ -18,23 +18,33 @@
  1. MELYIK VERZIÓVAL INDULJ (mért adat, 2026-12-07)
 --------------------------------------------------------------------------------
 
- MÉRT (npm regiszter, @deepseek-ai/dsh):
-   * ÖSSZESEN 50 kiadás, ebből STABIL (nem rc/alpha/beta): 0 db.
-     -> a DSH-nak NINCS stabil, nem-előzetes kiadása.
-   * dist-tag  latest : 0.2.2-rc.5   (2026-11-18)
+ A GYÁRI KIADÁSI CSATORNA (mért, 2026-12-07)
+   A DeepSeek MINDEN kiadást előzetesnek címkéz (-rc.N / -alpha.N), ezért a
+   szó szoros értelmében nincs "-rc" nélküli címke. A GYAKORLATI stabil
+   csatorna viszont van: az npm "latest" tag — ezt kapja a sima telepítés.
+   MÉRT:
+     * npm @deepseek-ai/dsh: 50 kiadás, mind előzetes címkével
+       (0.0.1-rc.1 ... 0.2.3-alpha.4)
+     * dist-tag  latest = 0.2.2-rc.5  (2026-11-18)  <- gyári alapértelmezés
               next   : 0.2.2-rc.5
               alpha  : 0.2.3-alpha.4 (2026-12-05)
    * Ez a repó (v0.3.1) a 0.1.5-rc.3-mal készült és mérésekkel ellenőrzött:
      0.1.5-rc.3  LÉTEZIK   (2026-09-22)
 
- AJÁNLÁS:
-   ELSŐ indításhoz a RÖGZÍTETT, ezen a repón mérten működő verzió:
-       npm i -g @deepseek-ai/dsh@0.1.5-rc.3
-   Ezután, ha az újabb kell, KÜLÖN home-mal próbáld (ne írd felül a működőt):
-       DSH_HOME=~/.dsh-next npm i -g @deepseek-ai/dsh@0.2.2-rc.5
-       DSH_HOME=~/.dsh-next dsh web --no-open
-   Miért: a 0.1.5-rc.3 és a 0.2.x között a plugin-kompozíció (hookok, preset-
-   szerkezet) változott; a saját pluginjaink a 0.1.5-ös alakot ismerik.
+ INDULÁS — két tiszta út, ajánlással
+   A) GYÁRI ALAPÉRTELMEZÉS (első indításhoz ezt ajánlom):
+        npm i -g @deepseek-ai/dsh     # = 0.2.2-rc.5, a latest tag
+        dsh --version                  # ellenőrzés
+      Ez a karbantartott vonal. A saját plugin-rétegünket ezután tesszük rá,
+      lépésenként; minden új rétegnél a "dsh --dump-config" mutatja, összeáll-e.
+   B) MÉRT, RÖGZÍTETT (ha az A) nem indul el):
+        npm i -g @deepseek-ai/dsh@0.1.5-rc.3
+      Ezzel készültek a méréseink; a plugin-hookok ehhez biztosan illeszkednek.
+   A kettőt NE keverd: külön DSH_HOME-mal tartsd őket, pl.
+        DSH_HOME=~/.dsh-next dsh web --no-open
+   Ha stabilnak látszó, magas verziószámot látsz (pl. 0.34.2), az NEM a gyári
+   motor: az közösségi desktop-burkolók (dsh-tauri, deepseek-harness-linux
+   AppImage/deb) saját számozása.
 
  Ellenőrzés:
        node -v                 # 22 vagy újabb (mért: 25.6.1)
@@ -48,7 +58,7 @@
  2.1  Klónozás és motor
        git clone git@github.com:svandor/deepseek-harness-windows.git ~/dsh/repo
        cd ~/dsh/repo
-       npm i -g @deepseek-ai/dsh@0.1.5-rc.3
+       npm i -g @deepseek-ai/dsh      # latest, 0.2.2-rc.5 (1. pont)
 
  2.2  Profil létrehozása és a saját réteg telepítése
        dsh web --no-open &        # első indítás: létrehozza a ~/.dsh profilt
@@ -260,8 +270,11 @@
 --------------------------------------------------------------------------------
 
  MÉRVE ezen a gépen (2026-12-07):
-   * npm regiszter: 50 kiadás, 0 stabil; dist-tags: latest 0.2.2-rc.5,
+   * npm regiszter: 50 kiadás, mind előzetes címkével (0 stabil CÍMKE);
+     dist-tags: latest 0.2.2-rc.5, next 0.2.2-rc.5, alpha 0.2.3-alpha.4;
      0.1.5-rc.3 létezik; a helyi motor 0.1.5-rc.3.
+   * GitHub deepseek-ai/deepseek-harness: a /releases/latest 404, és a 100
+     legutóbbi release között 0 nem-előzetes (mind Pre-release).
    * ~/.dsh szerkezete: sessions/storages/profiles/.credentials.yaml stb.
    * session-fájl: session.v3.jsonl.zstd (egy mért session: 392,95 KB).
    * credentials `refs:` kulcsnevek (értékek nélkül).
