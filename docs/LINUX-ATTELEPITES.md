@@ -379,6 +379,8 @@ Mit tesz az `install.sh`:
 | 3 | systemd unitok + `.desktop` (`--systemd`) | tálca + `install.ps1 -AutoStart` |
 | 4 | `node tools/linux-preflight.mjs` | — |
 
+**Nyomtatható egylapos útmutató** (verzióválasztás, abszolút útvonalak, bejelentkezés/azonosítás, előzmények helye, saját verzió felépítése): `LINUX-INDITAS.txt` — a fájl saját útja a fejlécében is szerepel.
+
 A token URL igazság-forrása Linuxon is a motor saját naplója:
 `~/.dsh/dsh-web/harness.log` → `dsh web: http://127.0.0.1:3080/?token=…`
 (a `linux/dsh-window.sh` innen olvassa, ezért nem kell kézzel keresgélni).

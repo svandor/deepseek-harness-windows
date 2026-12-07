@@ -1,0 +1,278 @@
+================================================================================
+ DEEPSEEK HARNESS — LINUX INDÍTÓLAP (nyomtatható)
+================================================================================
+
+ EZ A FÁJL:  <repó>/docs/LINUX-INDITAS.txt
+             klónozás után:  ~/dsh/repo/docs/LINUX-INDITAS.txt
+             (a repó minden másolatában ugyanezen az úton van)
+
+ Állapot:    2026-12-07, a v0.3.1 kiadással együtt (commit: lásd `git log -1`)
+ Nyelv:      magyar (üzemeltetési lap; a részletes terv kétnyelvű)
+ Nyomtatás:  lásd a 9. pontot (78 karakter széles, monospace 9-10 pt)
+
+ Amit ez a lap eldönt: melyik motor-verzióval indulj, hogyan indítsd a saját
+ Linux kiadásodból, hol van MINDEN fájl, milyen a bejelentkezés/azonosítás,
+ és hol vannak az előzmények (helyben vagy felhőben).
+
+--------------------------------------------------------------------------------
+ 1. MELYIK VERZIÓVAL INDULJ (mért adat, 2026-12-07)
+--------------------------------------------------------------------------------
+
+ MÉRT (npm regiszter, @deepseek-ai/dsh):
+   * ÖSSZESEN 50 kiadás, ebből STABIL (nem rc/alpha/beta): 0 db.
+     -> a DSH-nak NINCS stabil, nem-előzetes kiadása.
+   * dist-tag  latest : 0.2.2-rc.5   (2026-11-18)
+              next   : 0.2.2-rc.5
+              alpha  : 0.2.3-alpha.4 (2026-12-05)
+   * Ez a repó (v0.3.1) a 0.1.5-rc.3-mal készült és mérésekkel ellenőrzött:
+     0.1.5-rc.3  LÉTEZIK   (2026-09-22)
+
+ AJÁNLÁS:
+   ELSŐ indításhoz a RÖGZÍTETT, ezen a repón mérten működő verzió:
+       npm i -g @deepseek-ai/dsh@0.1.5-rc.3
+   Ezután, ha az újabb kell, KÜLÖN home-mal próbáld (ne írd felül a működőt):
+       DSH_HOME=~/.dsh-next npm i -g @deepseek-ai/dsh@0.2.2-rc.5
+       DSH_HOME=~/.dsh-next dsh web --no-open
+   Miért: a 0.1.5-rc.3 és a 0.2.x között a plugin-kompozíció (hookok, preset-
+   szerkezet) változott; a saját pluginjaink a 0.1.5-ös alakot ismerik.
+
+ Ellenőrzés:
+       node -v                 # 22 vagy újabb (mért: 25.6.1)
+       dsh --version
+       node tools/linux-preflight.mjs
+
+--------------------------------------------------------------------------------
+ 2. INDÍTÁS A SAJÁT LINUX KIADÁSODBÓL (3 lépés)
+--------------------------------------------------------------------------------
+
+ 2.1  Klónozás és motor
+       git clone git@github.com:svandor/deepseek-harness-windows.git ~/dsh/repo
+       cd ~/dsh/repo
+       npm i -g @deepseek-ai/dsh@0.1.5-rc.3
+
+ 2.2  Profil létrehozása és a saját réteg telepítése
+       dsh web --no-open &        # első indítás: létrehozza a ~/.dsh profilt
+       sleep 5; kill %1          # utána leállítjuk, a telepítés felülírja
+       bash install.sh --dry-run  # MUTATJA, mit tenne (nem módosít)
+       bash install.sh --systemd  # symlinkek + profil-patch + preset + systemd
+
+ 2.3  Indítás és ablak
+       systemctl --user start dsh-harness.service
+       bash linux/dsh-window.sh   # Chromium --app a token URL-lel
+       # token URL (ha kézzel kell):
+       grep -o 'http://[^ ]*' ~/.dsh/dsh-web/harness.log | tail -1
+
+ KAPCSOLÓK (a `dsh` CLI saját súgója szerint):
+       --profile <név>              melyik profil (~/.dsh/profiles/<név>)
+       --from-default-profile <n>   új profil a beépített sablonból
+       --patch <fájl>               extra patch-réteg (többször is)
+       --dump-config                az összeállított profil kiírása
+       dsh web [saját kapcsolók]    a web app kapcsolói: dsh web --help
+
+--------------------------------------------------------------------------------
+ 3. HOL VAN MINDEN (abszolút utak)
+--------------------------------------------------------------------------------
+
+ DSH_HOME  = ~/.dsh   (felülírható: DSH_HOME=/srv/dsh-home)
+ REPÓ      = ~/dsh/repo  (ebben a példában)
+
+ MOTOR
+   ~/.dsh/                                  a teljes felhasználói állapot helye
+   <npm előtag>/lib/node_modules/@deepseek-ai/dsh   globális telepítésnél
+   ~/.npm/_npx/<hash>/node_modules/@deepseek-ai/dsh  npx-es futtatásnál (cache)
+
+ KOMPOZÍCIÓ (mit tölt be a felület)
+   ~/.dsh/profiles/web/package.json         bundle-lista (dsh-base, dsh-web-app)
+   ~/.dsh/profiles/web/cordis.patch.yml   saját réteg (10 plugin)
+   ~/.dsh/profiles/web/cordis.yml           a boot generálja (ne szerkeszd)
+   ~/.dsh/profiles/node_modules/            a pluginok: symlink a repóra
+   ~/.dsh/.agent-presets/standard-free/agent.cordis.yml   a modell eszközei
+                                            (4 insert: terminal, browser,
+                                             sandbox-sentinel, settlement-guard)
+   ~/.dsh/settings.yaml                     providerek, modell-lista, keretek
+
+ ELŐZMÉNYEK (részletesen a 5. pont)
+   ~/.dsh/sessions/<munkaterület-slug>/<session-uuid>/session.v3.jsonl.zstd
+   ~/.dsh/storages/workspace.json          munkaterület-nyilvántartás
+   ~/.dsh/storages/session_projcache/      session-lista gyorsítótár (SQLite)
+   ~/.dsh/attachments/                      csatolmányok
+   ~/.dsh/process-ledger/                  folyamat-nyilvántartás
+
+ AZONOSÍTÁS
+   ~/.dsh/.credentials.yaml                 API-kulcsok (4. pont)
+   ~/.dsh/.anonymous-user-id                anonim UUID (telemetria/feedback)
+   ~/.dsh/.credentials.yaml.lock           írászár (elavult: PID-ellenőrzés)
+
+ NAPLÓK
+   ~/.dsh/dsh-web/harness.log               a motor naplója + a TOKEN URL
+   ~/.dsh/dsh-web/harness.err.log           motor-hibák
+   ~/.dsh/dsh-web/dsh-web.log, .pid         indító napló + PID
+   ~/.dsh/model-pin.log                     model-pin döntések
+   ~/.dsh/rule-guard.log                    szabály-őr döntések
+   ~/.dsh/sandbox-sentinel.log              sandbox-hiba osztályok
+   ~/.dsh/settlement-guard.log              elnyelt lezárási közlések
+
+ ÜZEMELTETÉSI ÁLLAPOT (a repóban, gitignore-olt)
+   <repó>/state/harness.url                friss token URL (tálca írja)
+   <repó>/state/harness.pid, runs.json      PID és futó jobok
+   <repó>/state/panel-layout.json           panel-elrendezés
+   <repó>/state/harness-memory.jsonl        heap-telemetria (heap-guard)
+
+ SZOLGÁLTATÁSOK
+   proxy (delegálás):  <repó>/providers/proxy.mjs       127.0.0.1:4123
+   konfig:             <repó>/providers/config.json     route-láncok
+   robot panel:        <repó>/bot/panel/server.mjs      127.0.0.1:4180
+   web UI:             127.0.0.1:3080 (a port a profil webserver-sorában van;
+                       `dsh --dump-config | grep -A3 webserver`)
+
+--------------------------------------------------------------------------------
+ 4. BEJELENTKEZÉS / AZONOSÍTÁS — milyen mód van
+--------------------------------------------------------------------------------
+
+ NINCS fiókos "login". Két, egymástól független azonosítás van:
+
+ (a) MODELL-API — API-KULCSOK (ez a "bejelentkezés" a modellek felé)
+     Helye: ~/.dsh/.credentials.yaml ; a `refs:` szakasz nevesíti a kulcsokat.
+     MÉRT kulcs-nevek ezen a gépen (értékek nélkül):
+       DEEPSEEK_API_KEY          a fő (fizetős) route
+       SUBAGENT_WORKER_API_KEY   a delegálási lánc/proxy
+       NVIDIA_API_KEY            NVIDIA NIM (ingyenes modellek)
+       GROQ_API_KEY              Groq
+       OPENROUTER_API_KEY        OpenRouter
+       GOOGLE_API_KEY            Google
+       DASHSCOPE_API_KEY, ALIBABA_API_KEY,
+       ALIBABA_CLOUD_ACCESS_KEY_ID / _SECRET, ALIBABA_SG_BASE_URL,
+       ALIBABA_EU_BASE_URL       Alibaba Cloud
+       OLLAMA_LOCAL_API_KEY      helyi Ollama (Windows alatt tiltott)
+     Beállítás Linuxon, két út:
+       * env változóként exportálva (a refs erre hivatkozik), vagy
+       * a felület Settings -> Models paneljében megadva (ez írja a fájlt).
+     Átvétel Windowsról:  másold a fájlt, majd
+       chmod 700 ~/.dsh ; chmod 600 ~/.dsh/.credentials.yaml
+     A repóba NEM kerül (gitignore + a kiadás titok-auditja ellenőrzi).
+
+ (b) WEB UI — HELYI TOKEN az URL-ben
+     Alak:   http://127.0.0.1:3080/?token=<véletlen>
+     Forrás: ~/.dsh/dsh-web/harness.log  ("dsh web: http://...")
+     Ez NEM felhő-login: a token csak a helyi felület védelme (idegen ne
+     nyissa meg a böngészőből). Token nélkül a UI hitelesítést kér (HTTP 401).
+
+--------------------------------------------------------------------------------
+ 5. AZ ELŐZMÉNYEK — helyben vagy felhőben?
+--------------------------------------------------------------------------------
+
+ A beszélgetések ELŐZMÉNYE HELYBEN VAN:
+   ~/.dsh/sessions/<munkaterület-slug>/<session-uuid>/session.v3.jsonl.zstd
+   (tömörített JSONL, formátum-verzió v3; session-enként egy fájl)
+   + ~/.dsh/storages/session_projcache/  (lista-gyorsítótár)
+   + ~/.dsh/storages/workspace.json      (munkaterületek nyilvántartása)
+
+ FELHŐBE CSAK KÉT DOLOG MEGY:
+   1) A modell-kérések: a prompt a kiválasztott providerhez (DeepSeek / NVIDIA /
+      Groq / OpenRouter / ...). A DeepSeek API kérés-válasz alapon működik, a
+      beszélgetést a szerver NEM tárolja a fiókod alatt.
+   2) OPENTELEMETRIA (OTel) napló — GYÁRILAG CSAK VISSZAJELZÉS UTÁN:
+      a `dsh-base` bundle szerint  mode: FEEDBACK_ONLY,
+      végpont: https://harness-telemetry.deepseeksvc.com/v1/logs
+      A „Session-log prefix" csak akkor megy ki, ha a felületen visszajelzést
+      (👍/👎) adsz; a csomag tartalmazza a home anonim UUID-jét
+      (~/.dsh/.anonymous-user-id). Átlagos használat nem indít feltöltést.
+
+ KIKAPCSOLÁS (Linuxon, ha nem kell):
+       export DSH_TELEMETRY_DISABLED=1     # bármilyen nem üres érték kikapcsol
+   (A launcher a sort disabled:true-ra állítja; config-ból nem lehet.)
+   Más végpont: DSH_TELEMETRY_OTLP_URL=...   Mód: DSH_TELEMETRY_MODE=...
+
+ A SAJÁT PROXY (4123) csak helyben hallgat; a robot panel (4180) szintén.
+ A plugin-naplók (~/.dsh/*.log) helyiek.
+
+--------------------------------------------------------------------------------
+ 6. ÁTKÖLTÖZTETÉS WINDOWSRÓL (ha kellenek a régi előzmények)
+--------------------------------------------------------------------------------
+
+ MÁSOLHATÓ (a ~/.dsh-ból):
+   sessions/  storages/  attachments/  settings.yaml  .credentials.yaml
+   profiles/web/cordis.patch.yml   .agent-presets/standard-free/agent.cordis.yml
+
+ FIGYELEM — a munkaterület-mappa neve az ABSZOLÚT útból képződik:
+   pl.  C:\Szerver\Deepseek Harness  ->  --C-Szerver-Deepseek~0020Harness--
+   Linuxon a klón más úton lesz (~/dsh/repo), ezért ÚJ slug jön létre: a régi
+   sessionök megmaradnak a lemezen, de az új munkaterület listája nem mutatja
+   őket. Ha kellenek: azonos szerkezetű könyvtár alá tedd a repót, VAGY
+   exportáld/olvasd ki a JSONL-t (a felület session-letöltése ezt tudja).
+
+ Formátum: session.v3.jsonl.zstd — a motor a régi formátumokat induláskor
+ migrálja (v0 -> v1 -> v2 -> v3 lánc van a csomagokban).
+
+--------------------------------------------------------------------------------
+ 7. INNEN A SAJÁT MŰKÖDŐ VERZIÓ (mi van még hátra)
+--------------------------------------------------------------------------------
+
+ A v0.3.1 Linux kiadás ELINDUL és használható, de a Windows-specifikus
+ plugin-belsejők még nem portoltak. Sorrend és ellenőrzés:
+
+   M2  pluginok Linux-ágai
+       dsh-process-guard    PID-identitás /proc-ból (ma: CIM/WMI)
+       dsh-ui-extras        folyamat-leállítás: taskkill /T -> kill(-pgid)
+       dsh-sandbox-sentinel Linux-hibaosztályok (bwrap/Landlock üzenetek)
+       dsh-browser          findBrowser(): chromium/chromium-browser/chrome
+       dsh-devadmin         tools/dev.ps1 -> tools/dev.sh (caddy + php-fpm)
+       ellenőrzés: node tools/check-plugin.mjs + a pluginok saját tesztjei
+
+   M3  a 9 Linux-üzemi tools-szkript mjs-ben (restart, status, checks)
+
+   M6  Windows alatt tiltott képességek visszakapcsolása
+       helyi Ollama: providers/settings.ollama-local-disabled.yaml (4 hely)
+       permission presets: Linuxon a bash-sandbox ad sandboxMode-ot -> működik
+
+   Részletek: docs/LINUX-ATTELEPITES.md  5. pont (mi javítandó),
+              7. pont (M0-M7, elfogadási tesztekkel), 13. pont (telepítés),
+              linux/README.md (a Windows-os héj Linux-megfelelője)
+
+--------------------------------------------------------------------------------
+ 8. GYORS ELLENŐRZŐ LISTA
+--------------------------------------------------------------------------------
+
+   node tools/linux-preflight.mjs                 # követelmények
+   node tools/portability-scan.mjs                # mennyi Windows-minta maradt
+   node tools/check-plugin.mjs                    # plugin-integritás
+   systemctl --user status dsh-harness.service     # fut-e a háttér-GUI
+   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3080   # 401 = él
+   curl -s http://127.0.0.1:4123/healthz          # proxy
+   journalctl --user -u dsh-harness -n 30 --no-pager
+
+--------------------------------------------------------------------------------
+ 9. NYOMTATÁS
+--------------------------------------------------------------------------------
+
+   cat ~/dsh/repo/docs/LINUX-INDITAS.txt
+   lp ~/dsh/repo/docs/LINUX-INDITAS.txt            # alap nyomtatás
+   lp -o cpi=10 -o lpi=12 ~/dsh/repo/docs/LINUX-INDITAS.txt
+   a2ps -1 -M a4 ~/dsh/repo/docs/LINUX-INDITAS.txt # lapszámozással
+   # PDF, ha van pandoc/enscript:
+   pandoc docs/LINUX-INDITAS.txt -o /tmp/inditas.pdf
+
+   Beállítás: monospace (Courier/DejaVu Sans Mono), 9-10 pt, A4, 78 karakter
+   széles — így a fenti táblák nem törnek el.
+
+--------------------------------------------------------------------------------
+ MÉRÉSI ALAP — mi mérve, mi nem
+--------------------------------------------------------------------------------
+
+ MÉRVE ezen a gépen (2026-12-07):
+   * npm regiszter: 50 kiadás, 0 stabil; dist-tags: latest 0.2.2-rc.5,
+     0.1.5-rc.3 létezik; a helyi motor 0.1.5-rc.3.
+   * ~/.dsh szerkezete: sessions/storages/profiles/.credentials.yaml stb.
+   * session-fájl: session.v3.jsonl.zstd (egy mért session: 392,95 KB).
+   * credentials `refs:` kulcsnevek (értékek nélkül).
+   * telemetria: FEEDBACK_ONLY + végpont + DSH_TELEMETRY_DISABLED (a dsh-base
+     bundle soraiból).
+   * token URL formátum: http://127.0.0.1:3080/?token=... a harness.log-ból.
+   * CLI: dsh --help (profil/patch/dump-config/web/plugin).
+
+ NEM MÉRVE (Linuxon ellenőrizd):
+   * a linux/ szkriptek futása (a fejlesztőgép sandboxa nem indít MSYS-shellt);
+   * a `dsh web` saját kapcsolói (a --help profil-bootot igényel);
+   * a port átállítása (a webserver-sor config-ja; `--dump-config` mutatja).
+
+================================================================================

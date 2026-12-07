@@ -32,6 +32,9 @@ systemctl --user start dsh-harness.service
 bash linux/dsh-window.sh           # megnyílik az ablak
 ```
 
+Nyomtatható egylapos útmutató (verzióválasztás, abszolút útvonalak, azonosítás,
+előzmények helye): `docs/LINUX-INDITAS.txt`.
+
 A token URL igazság-forrása: `~/.dsh/dsh-web/harness.log`
 (`dsh web: http://127.0.0.1:3080/?token=…`); a `dsh-window.sh` innen olvassa.
 
