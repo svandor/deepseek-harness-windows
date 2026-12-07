@@ -1,0 +1,100 @@
+# ============================================================================
+#  Linux: profil-patch (a 10 host-oldali plugin + beállítások)
+#
+#  Ez a `~/.dsh/profiles/web/cordis.patch.yml` SABLONJA. Az `install.sh` másolja
+#  oda, ha a profil-patch még nem létezik. Ha már létezik, KÉZZEL kell átemelni
+#  (a szkript erre figyelmeztet, és mentést készít).
+#
+#  A Windows-os változattól eltér:
+#    - a `pwsh`-ra vonatkozó megjegyzések elmaradtak (Linuxon `bash` tool van),
+#    - a `permission` presets NEM tiltott (a `bash-sandbox` ad `sandboxMode`-ot,
+#      ezért a read-only / workspace-write / danger-full-access váltó működik),
+#    - a helyi Ollama lánc visszakapcsolása külön dokumentum:
+#      providers/settings.ollama-local-disabled.yaml (4 hely).
+# ============================================================================
+
+# ── magyar felület és panelek (dsh-ui-extras) ──────────────────────────
+- insert:
+    - id: ui-extras
+      name: dsh-ui-extras
+
+# ── delegálás: ingyenes fallback-lánc (subagent-worker) ────────────────
+# A `subagent-worker` PROVIDERT a ~/.dsh/settings.yaml tartalmazza (az
+# `llm-pi-ai` adapter nem mountolható kétszer: DUPLICATE_DIRECTORY boot-hiba).
+# Itt csak a `tool-subagent` sor felülírása kell; az id szerinti felülírás a
+# sor TELJES config-ját cseréli, ezért minden megtartandó kulcs szerepel.
+# FELTÉTEL: a proxy fusson (dsh-proxy.service vagy `node providers/proxy.mjs`).
+- id: tool-subagent
+  config:
+    provider: spawn
+    toolName: subagent
+    modelSelectionSettings: true
+    backgroundMode: continuable
+    agentOptions:
+      provider: subagent-worker
+      model: worker
+      maxTokens: 32768
+    # A gyermek nem módosíthat fájlt (olvashat, kereshet, futtathat).
+    toolFilter:
+      deny:
+        - write
+        - edit
+        - str_replace_editor
+
+# ── kontextus-tömörítés küszöbe ────────────────────────────────────────
+# 0,45 = a kontextus-ablak 45%-ánál tömörít (a költség/latencia fő hajtója a
+# kontextus-méret). Visszavonás: töröld ezt a blokkot (alap: 0,65).
+- id: compaction-basic
+  config:
+    thresholdRatio: 0.45
+
+# ── robot panel (dsh-hazi-robot) ───────────────────────────────────────
+- insert:
+    - id: hazi-robot
+      name: dsh-hazi-robot
+
+# ── folyamat-őr (dsh-process-guard) ────────────────────────────────────
+# Perzisztens folyamat-ledger + induláskori reconciláció (Linuxon /proc alapú
+# azonosítás; a Windows-os CIM/taskkill utat a plugin platform szerint választja).
+- insert:
+    - id: process-guard
+      name: dsh-process-guard
+
+# ── megszakadt kör folytatása boot után ────────────────────────────────
+# Kikapcsolás: state/no-auto-continue vagy DSH_NO_AUTO_CONTINUE=1
+- insert:
+    - id: session-auto-continue
+      name: dsh-session-auto-continue
+
+# ── dev-környezet admin felület (/devadmin/) ───────────────────────────
+- insert:
+    - id: devadmin
+      name: dsh-devadmin
+
+# ── FTP deploy (/ftp/*) ────────────────────────────────────────────────
+- insert:
+    - id: ftp
+      name: dsh-ftp-deploy
+
+# ── fejlesztési költségelszámolás (/koltseg/*) ─────────────────────────
+- insert:
+    - id: koltseg
+      name: dsh-koltseg
+
+# ── projekt-szabály őr (tool-hívás ELŐTT blokkol) ──────────────────────
+# Szabályok: plugins/dsh-rule-guard/policy.json (hot-reload)
+- insert:
+    - id: rule-guard
+      name: dsh-rule-guard
+
+# ── alapértelmezett modell rögzítése (dsh-model-pin) ───────────────────
+# Rögzítés: plugins/dsh-model-pin/pin.json (hot-reload, enabled=false kikapcsol)
+- insert:
+    - id: model-pin
+      name: dsh-model-pin
+
+# ── memória-telemetria (dsh-heap-guard) ────────────────────────────────
+# 5 percenként state/harness-memory.jsonl; WARN 75% / 90% fölött.
+- insert:
+    - id: heap-guard
+      name: dsh-heap-guard

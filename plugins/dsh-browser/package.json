@@ -1,6 +1,6 @@
 {
   "name": "dsh-browser",
-  "version": "0.1.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Agent-oldali `browser` tool: headless Edge/CDP a HOST processzben (a sandboxon kívül), eldobható és tartós profilokkal, hatókör-ellenőrzéssel és jóváhagyáshoz kötött letöltéssel.",
   "type": "module",

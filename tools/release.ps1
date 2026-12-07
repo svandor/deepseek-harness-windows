@@ -267,6 +267,24 @@ Step "Tag: $tag"
 git -C $root tag -a $tag -m $subject
 Write-Host "  kész"
 
+# --- 5b) Linux csomag: a tag pontos tartalmából --------------------------------
+# MIÉRT ITT: a ZIP/EXE a commit ELŐTT készül (a git által követett halmazból),
+# a Linux-tarball viszont a TAG tartalmát adja — ehhez a tag már kell. A
+# `git archive` csak a követett fájlokat teszi bele (nincs state\, node_modules),
+# ezért ez a csomag ugyanaz, amit egy `git clone` ad.
+if (-not $NoAssets) {
+  Step 'Linux csomag (git archive)'
+  $distDir = Join-Path $root 'dist'
+  New-Item -ItemType Directory -Path $distDir -Force | Out-Null
+  $linuxAsset = Join-Path $distDir ("DeepSeek-Harness-{0}-linux.tar.gz" -f $next)
+  git -C $root archive --format=tar.gz --prefix="deepseek-harness-$next/" -o $linuxAsset $tag
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $linuxAsset)) {
+    Fail "a Linux csomag nem készült el (git archive, exit $LASTEXITCODE)"
+  }
+  $assets += $linuxAsset
+  Write-Host "  $linuxAsset"
+}
+
 if ($NoPush) {
   Write-Host ''
   Write-Host 'Kész (push és Release nélkül). A pusholáshoz:'
@@ -305,6 +323,16 @@ if (-not $notes) {
     [void]$body.AppendLine('## Telepítés')
     [void]$body.AppendLine("- **Hordozható:** ``DeepSeek-Harness-$($tag -replace '^v','')-portable.zip``")
     [void]$body.AppendLine("- **Telepítő:** ``DeepSeek-Harness-Setup-$($tag -replace '^v','').exe`` (a csatolt EXE)")
+    [void]$body.AppendLine('')
+    [void]$body.AppendLine('## Linux (git-ből)')
+    [void]$body.AppendLine('```bash')
+    [void]$body.AppendLine('git clone git@github.com:svandor/deepseek-harness-windows.git ~/dsh/repo')
+    [void]$body.AppendLine('cd ~/dsh/repo')
+    [void]$body.AppendLine('bash install.sh --dry-run     # előbb nézd meg, mit tenne')
+    [void]$body.AppendLine('bash install.sh --systemd     # pluginok + profil + systemd unitok')
+    [void]$body.AppendLine('```')
+    [void]$body.AppendLine("- **Csomag:** ``DeepSeek-Harness-$($tag -replace '^v','')-linux.tar.gz`` (a tag tartalma)")
+    [void]$body.AppendLine('- Részletek: `docs/LINUX-ATTELEPITES.md` (13. pont). Linuxon a héj `systemd --user` + Chromium `--app`; a Windows-specifikus plugin-részek listája ugyanott (5. pont).')
     if ($prevTag) {
         [void]$body.AppendLine('')
         [void]$body.AppendLine("**Teljes változáslista:** https://github.com/svandor/deepseek-harness-windows/compare/$prevTag...$tag")

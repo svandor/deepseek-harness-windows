@@ -1,0 +1,14 @@
+[Unit]
+# Napi modell-újrahangoló (a Windows-os „DSH model retune" feladat Linux-megfelelője).
+# Alapból JELENTÉST ír (providers/reports/), és NEM írja át a settings.yaml-t:
+# az `--apply` a felhasználó döntése (a retune a modell-listát cseréli).
+# Átírás engedélyezése: systemctl --user edit dsh-retune.service
+#   → ExecStart=@NODE@ @REPO@/providers/retune.mjs --apply
+Description=DeepSeek Harness model retune — @REPO@
+
+[Service]
+Type=oneshot
+WorkingDirectory=@REPO@
+ExecStart=@NODE@ @REPO@/providers/retune.mjs
+StandardOutput=journal
+StandardError=journal

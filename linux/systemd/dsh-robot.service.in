@@ -1,0 +1,20 @@
+[Unit]
+# Robot panel (4180). A Windows-os őrfolyam (bot/watchdog-hazi-robot.ps1)
+# szerepét Linuxon a systemd Restart=always venné át — ezért NEM kell külön
+# watchdog és timer.
+Description=DeepSeek Harness robot panel (4180) — @REPO@
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO@/bot
+ExecStart=@NODE@ @REPO@/bot/panel/server.mjs
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

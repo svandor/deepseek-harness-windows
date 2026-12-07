@@ -1,0 +1,19 @@
+[Unit]
+# LLM proxy (4123): az ingyenes delegálási lánc (subagent-worker) kiszolgálója.
+# Ha ez áll, a gyermek-ágensek minden hívása elhal — a szülő nem.
+Description=DeepSeek Harness LLM proxy (4123) — @REPO@
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO@/providers
+ExecStart=@NODE@ @REPO@/providers/proxy.mjs
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

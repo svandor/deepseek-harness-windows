@@ -105,6 +105,66 @@ További mért tény: a `pwsh` standing approval (`sandbox-escalation|danger-ful
 
 ---
 
+## 6. Pontosítás (2026-12-01): a runner/ACL lánc NEM hibás
+
+A 3. pont vezető hipotézise („a runner szinkron, korlát nélküli `waitForExit`-je a
+`stdio:"inherit"` miatt") **nem igazolódott**. Új mérés: `state\acl-probe3.mjs` a
+láncot a **DSH saját FFI-job indításán keresztül** futtatja
+(`loadWin32ProcessBindings()` → `spawnCurrentTokenJobProcess` → ACL runner →
+restricted-token pwsh), a `--write-sid`/`--temp-write-sid` argv-val, a harnes
+által használt munkaterületen, **ablaktalan (konzol nélküli) szülőből**:
+
+```
+{"event":"spawned","pid":…,"ms":9}
+FFI-JOB-OK
+{"event":"exit","code":0,"ms":622}
+```
+
+Tehát a **restricted token, az ACL-grant, a `stdio:"inherit"`, a kill-on-close Job
+és a CreateProcessAsUserW út önmagában működik** — a korábbi mérés (624 ms,
+`acl-probe2.mjs`) ezt a Node-spawn oldalról már mutatta, most a harnes-szel azonos
+FFI-job lépéssel is. A hiba a **harnes oldali összeállításban** van, és a két
+maradék gyanús pont:
+
+1. **`ctx.sandbox.confine()` szinkron grant-lépése** — a
+   `dsh-sandbox-windows-acl` `grantWrite()` saját megjegyzése szerint, ha az ACE
+   hiányzik, a `SetNamedSecurityInfoW` **örökítve végigterjed a teljes fán**
+   („minutes on large workspaces”). A hívás a `SandboxPwshExecutor.run()` elején,
+   **szinkron** fut, tehát a spawn előtt tud blokkolni.
+2. **A subprocess-seam** (`dsh-subprocess-local` runner → FFI job) a harnes
+   kontextusában — ezt a próba a 4/5/6-os fd-ek helyett a saját 0/1/2-vel fedte,
+   ezért a fd-átadás még nyitott kérdés.
+
+**A helyes következő lépés** (nem futtattuk, mert a futó Harness-t nem indítjuk
+újra): a sandboxolt út *szakaszonkénti* naplózása — `confine()` előtt/után,
+spawn-request elküldve, runner PID megjelent, pwsh PID megjelent — egy teszt-
+profilban, egyetlen `pwsh` hívással. Ez eldönti az 1./2. pontot, és utána a
+javítás már célzott: a grant legyen aszinkron/idempotens módon előkészítve, a
+seam pedig adjon `SANDBOX_UNAVAILABLE`-t a néma timeout helyett.
+
+A fenti két javaslat (4. pont) változatlanul érvényes: **a hiba soha ne
+tool-timeout legyen**, hanem sandbox-tény, és a runner várakozása legyen korlátos.
+
+**2026-12-01 06:1x — izolált mérés, a két gyanú egyike sem igazolódott.** Külön
+`DSH_HOME` + 3099-es port (a futó Harness érintése nélkül), a **sandboxolt**
+kompozícióval, egy probe-plugin 4 esete: **738 / 776 / 870 / 701 ms**, exit 0,
+`workspace-write`; bent írás OK, **kint írás elutasítva**. A 11-30-i néma fagyás
+tehát **nem reprodukálható** friss példányban — állapotfüggő (hosszú életű
+processz), nem determinisztikus kódhiba. A web profilban a sandbox-út
+visszaállt (`cordis.patch.yml.bak-20261201-052530-restore-sandbox`), és a
+**következő Harness-indításnál** lép életbe (a `hmr` ki van kapcsolva, nincs
+hot-swap). A `denied: false` a próbában **helyes** volt: a `matchesSignature`
+csak sikertelen futásra (exit ≠ 0) jelez, a próba parancsa pedig exit 0-val zárt
+(a `denialSignatures` már tartalmazza az `access to the path` mintát). Nyitva
+maradnak a 4. pont upstream javításai (korlátos várakozás, hibakategorizálás).
+
+**Ismételhető eszköz:** `node tools\sandbox-probe.mjs` — izolált `DSH_HOME`,
+szabad port, a sandboxolt kompozíció, 4 eset; a kényszerítést, a stabilitást és
+az 5 s-os plafont ellenőrzi, a végén kitakarít. Mérve: **13/13 PASS**, exit 0.
+Ez a regresszió-detektor a néma timeoutra.
+
+---
+
 ## English summary
 
 In `workspace-write` mode the `pwsh` tool returns **empty output until its timeout**

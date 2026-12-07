@@ -404,6 +404,176 @@ tömörítés után is meglegyenek.
 
 ## 4. Változásnapló
 
+- `2026-12-07` (Linux-áttelepítési terv + mérhető leltár) — **a felhasználó: „mi kell
+  ahhoz, hogy a dsh itt használható legyen linux alatt az összes kiegészítéssel és
+  fejlesztéssel"**. (1) **MÉRT LELTÁR** (`tools\portability-scan.mjs`, a `state/`,
+  `node_modules/`, `dist/` kihagyásával): A natív Windows program **8**, B Windows-only
+  szkript **106**, C javítandó JS **82**, D változatlanul futó JS **132**, E konfiguráció
+  **57**; a legnagyobb minták: `WebView2` 3216, `mklink`/junction 554, meghajtóbetűs út
+  476, `pwsh` 264, `wscript` 171, `%TEMP%` 154, `powershell.exe` 118, `taskkill` 77,
+  `schtasks` 62, CIM 55; terület szerint `tools\` 83, `providers\` 26, `bot\` 13,
+  `dsh-ui-extras` 10. (2) **A MOTOR NEM PORTOLANDÓ — mérve**: a base bundle
+  platformonként kapcsol (`dsh-base\cordis.patch.yml:214–252`: Linuxon `bash-sandbox` +
+  `tool-bash`, a `pwsh*` sorok tiltva), a sandbox Linuxon `bwrap` → `Landlock`
+  (`dsh-sandbox-local` README:71, fail-closed), és minden natív függőség hoz Linux-előre
+  fordított binárist (`node-pty` 1.2.0-beta.15 `prebuilds\linux-x64|arm64`, `koffi`
+  `@koromix/koffi-linux-x64`, `sharp` `@img/sharp-linux-x64`,
+  `node-addon-require-builtin-linux-x64-gnu`). (3) **A TERV** rétegenként:
+  `docs\LINUX-ATTELEPITES.md` (+ `.en.md`) — 3 réteg (motor kész / plugin ~10–15 fájl
+  javítandó / Windows asztali héj **újraépítendő**: `systemd --user` + `chromium --app` +
+  `.desktop`), M0–M7 munkacsomag elfogadási teszttel, a Windows alatt tiltott képességek
+  visszakapcsolása (helyi Ollama 4 helye, permission presets, sentinel/rule-guard
+  Linux-osztályok, `AGENTS.md` Linux-változat). (4) **ÚJ ESZKÖZÖK**:
+  `tools\portability-scan.mjs` (ismételhető leltár, `--json`/`--csv`; futva: exit 0) és
+  `tools\linux-preflight.mjs` (a 11 követelmény ellenőrzése; Windows-on tájékoztató mód,
+  exit 0; Linuxon kötelező hiány esetén exit 2). **Gépállapot nem változott** (nem
+  indítottunk újra semmit, §1.5), a Windows-ág érintetlen: a leltár és a terv csak olvas.
+
+- `2026-12-01` (Harness-indítási hurok: `permission-presets` × unconfined pwsh, ÉS elavult
+  credentials-zárolás) — **a felhasználó: „leállt menet közben a dsh és nem tudom újra
+  elindítani"**, majd „nem nyílik az ablak … neked kell látni, mi a baj", végül „javítsd a
+  hibát". **Két független hiba, mindkettő mért:**
+  (1) **A boot a token-URL előtt elhalt.** `state\harness.err.log` →
+  `failed to apply loader entry permission (@deepseek-ai/dsh-permission-presets):
+  permission: the mounted bash executor does not confine (no sandboxMode)`. Oka a
+  2026-11-30-i pwsh-csere: a `pwsh-local` szándékosan nem ad `ctx.shell.sandboxMode`-ot, a
+  `dsh-permission-presets` viszont kötelezően elvárja. Következmény: 40 másodpercenként új
+  Node PID token nélkül, ablak nélkül; a tálca „háromszor indult 10 perc alatt" korlátja bekapcsolt.
+  (2) **A második blokkoló elavult zárolás:** `.dsh\.credentials.yaml.lock` (2026-11-30 22:34,
+  PID 18956 — ma már nem él) → `atomic-write: timed out waiting for the writer lock` a
+  `connection` bejegyzésnél; a PID újrahasznosítása miatt a zár „élőnek" látszott. Ilyenkor a
+  boot néha hibaüzenet nélkül futott ki (`unsettled top-level await`, mert a token csak a
+  teljes plugin-fa lezárulása után íródik ki).
+  **JAVÍTÁS:** (a) `~\.dsh\profiles\web\cordis.patch.yml` végére `- id: permission` +
+  `disabled: true` (mentés: `cordis.patch.yml.bak-20261201-043328-permission`); (b) a zárolás
+  áthelyezve: `.credentials.yaml.lock.stale-20261201-050244` (nem törölve). **MÉRVE:**
+  05:02:44 új token (`state\harness.url`), 3080 HTTP 401 (él, hitelesítést kér), PID 5964.
+  **HATÁS:** a read-only/workspace-write/danger-full-access váltó (UI) nem mountol; a
+  jóváhagyás (`dsh-user-approval`) és a fájl-sandbox (`fs-sandbox`) VÁLTOZATLAN.
+  **VISSZAÁLLÍTÁS:** a blokk törlése + a `pwsh-sandbox` sor visszaállítása.
+  **NYITOTT:** a zárolás-eltakarítás automatizálása bootkor (a `dsh-process-guard` a
+  PID-élőséget már nézi) és a tálca 10 perces ablakindítási ablaka (a token megjelenése után is
+  várni kell; kézi gyorsítás: tálcaikon).
+  **(3) MÁSODIK KÖR — a megismétlődő összeomlás oka (gép-újraindítás után is állt).**
+  `harness.err.log` → `Error: spawn powershell.exe ENOENT` (`errno -4058`,
+  `path: 'powershell.exe'`, args: `-NoLogo -NoProfile -ExecutionPolicy Bypass -NoExit -Command -`)
+  **kezeletlen `error` eseményként**, ami AZ EGÉSZ Harness-t megölte; ezért maradt benn
+  újra és újra a credentials-zár. Forrás: `dsh-ui-extras` terminál-panel `startRun()`
+  (PATH-ra bízott `powershell.exe`). **JAVÍTÁS:** új `windowsShellPath()` feloldó
+  (abszolút `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`), mind az öt
+  spawn/spawnSync hely ezt használja, és a `startRun` gyereke `error` kezelőt kap (a futás
+  hibaként zárul, a Harness nem hal meg). Teszt: `test/shell-path.test.mjs` **6/6**, a
+  teljes ui-extras készlet zöld, `node --check` OK. **MÉRVE:** a 05:28:29-i terminál-futás
+  már a javított kóddal indult, és a Harness utána is élt (stderr nem nőtt).
+  **(4) MEGELŐZÉS (tálca):** `src/DshTray.cs` → `CleanStaleCredentialsLock()` az
+  `EnsureHarness()` elején: ha a zárban lévő PID nem él, a fájlt időbélyeges névre
+  mozgatja (nem törli). Kiépítve: `bin\DshTray.exe.new` 67 072 B; életbe a következő
+  tálca-indításnál (`PendingUpdate.Apply`). **(5) ÉRVÉNYBE LÉPÉS:** a plugin-kód minden új
+  Harness-indításnál frissül (a tálca spawnolja), a tálca-javítás a következő
+  tálca-indításnál.
+  **(6) MÁSODIK KÖR — AUTOMATIKUS HELYREÁLLÁS (boot-őr, 2026-12-01 05:40).** A fenti
+  javítások a *tünetet* szüntették meg; a felhasználói kérés viszont az volt, hogy
+  „ha mégis hiba van, automatikusan álljon helyre és ne váljon lehetetlenné a munka".
+  Ezért a tálca felügyeleti ciklusa elé egy önálló, tesztelt döntési réteg került:
+  **`src\HarnessBootGuard.cs`** (+ `src\DshTray.cs` bekötés, `build.ps1` fordítási lista).
+  - **Visszalépés:** sikertelen indítás után 15 / 30 / 60 / 120 / 300 s (nem 40 s-os
+    lavina, §1.7), legfeljebb 5 indítás.
+  - **Utolsó jól induló patch:** minden SIKERES bootkor (a token megérkezésekor) a
+    `cordis.patch.yml` elmentődik `state\harness-patch.good.yml` néven. Az **első**
+    sikertelen boot után a tálca ezt **automatikusan visszaállítja**; a hibás változat
+    `cordis.patch.yml.failed-<időbélyeg>` néven megmarad (semmi nem vész el).
+  - **Biztonságos mód:** a **második** sikertelen boot után a patch félrekerül
+    (`cordis.patch.yml.safe-<időbélyeg>`), a jó mentés elutasítva
+    (`harness-patch.good.yml.rejected-<időbélyeg>`), és a Harness az **alap profillal**
+    indul — a felület megnyílik, legfeljebb a saját pluginok nélkül. Ez a garancia arra,
+    hogy a munka soha ne váljon lehetetlenné.
+  - **Áramköri megszakító:** 5 sikertelen indítás után 10 percre leáll a próbálkozás;
+    `state\harness-boot-failed.json` + tálca-értesítés mondja ki a tényt.
+  - **Beragadt boot:** ha a saját indításunk 90 s alatt nem ad tokent, de a folyamat él,
+    a tálca **ellenőrzött gyermek-PID-del** leállítja; ha IDEGEN indítás után a port
+    figyel, a `harness.pid` friss (a `dsh-process-guard` írja bootkor), de a
+    `harness.url` régebbi 120 s-nál, a port tulajdonosát állítja le (a régi „Listening"
+    önmagában hamis életjel volt — pontosan ez tartotta életben a néma boot-hurkot).
+  - **Napló:** `state\harness-boot.jsonl` — minden indítás, token, kilépés, eszkaláció
+    és feladás egy sorban, hogy a következő hibát ne kelljen találgatni.
+  - **Ablak-korlát nullázása:** sikeres token után a tálca 10 perces ablakindítási
+    számlálója nullázódik, ezért a helyreállt Harness ablaka azonnal megnyílik (a hiba
+    előtti sikertelen próbák felemésztették a keretet — ez volt a „csak a tálcaikonra
+    kattintva nyílik meg" tünet).
+  **MÉRVE:** `tools\test-boot-guard.ps1` → **32/32 PASS** (a rossz patch → visszaállítás
+  → safe mode → sikeres token lánc, a visszalépés, az áramkör, a token utáni kilépés
+  figyelmen kívül hagyása, a mentés nélküli eset); `node --check` nem érintett;
+  a tálca `csc` fordítása **exit 0**, `bin\DshTray.exe.new` **82 432 B**, a
+  `HarnessBootGuard` típus és a `harness-patch.good.yml` literál a binárisban
+  ellenőrizve. A `state\harness-patch.good.yml` a jelenlegi, MŰKÖDŐ patch-csel
+  feltöltve (17 595 B, SHA-256 egyezik).
+  **ÉRVÉNYBE LÉPÉS:** a futó tálca a régi build — a boot-őr a **következő
+  tálca-indításnál** lép életbe (§1.5: nem indítottuk újra). A csere automatikus
+  (`PendingUpdate.Apply`), kézi `Move-Item` nem kell.
+  **AMIÉRT A `permission` BLOKK MARAD:** a `pwsh-local` szándékosan nem ad
+  `sandboxMode`-ot; ha a presets visszakerülne, a UI olyan sandbox-módot hirdetne,
+  amit a shell NEM kényszerít ki (a `pwsh-sandbox` pedig a mért néma timeout miatt
+  használhatatlan) — ez biztonsági hazugság lenne. A helyes visszaállítás feltétele az
+  upstream sandbox-hiba javítása; addig a boot-őr védi a bootot.
+  **KORLÁT (kimondva):** a boot-őr a **token nélküli** bootra specializált; ha a
+  Harness elindul (token), majd másodperceken belül összeomlik, továbbra is a tálca
+  normál, 20 s-os újraindítása veszi át (a token utáni kilépést szándékosan nem
+  számolja hibának, különben a szándékos ⚙-újraindítás is eszkalációt indítana).
+  **(7) A SANDBOXOLT pwsh ÚT VISSZAÁLLÍTVA — izolált mérés (2026-12-01 06:1x).**
+  A felhasználó kérésére („ki tudod javítani?") izolált teszt-példány készült:
+  külön `DSH_HOME` (`%TEMP%\dsh-probe-home`), 3099-es port, `--no-open`, a futó
+  Harness érintése nélkül, a **sandboxolt** kompozícióval (`pwsh-sandbox`,
+  `permission`, `sandbox-policy: workspace-write`). Egy probe-plugin
+  (`ctx.shell.run`, 4 eset) mérte:
+  - 4 egymás utáni hívás: **738 / 776 / 870 / 701 ms**, exit 0,
+    `sandbox.mode: workspace-write`, `enforcement: partial`;
+  - munkaterületen BELÜLI írás: siker (a fájl létrejött);
+  - munkaterületen KÍVÜLI írás (`C:\Users\info\…`): **elutasítva**
+    (`Set-Content: Access to the path … is denied`), a fájl **nem** jött létre.
+  **KÖVETKEZTETÉS:** a 11-30-i néma fagyás **állapotfüggő** volt (a 31 órája futó
+  processz), nem determinisztikus kódhiba — a sandbox-út a jelenlegi buildben
+  működik és kényszerít. Ezért a `~\.dsh\profiles\web\cordis.patch.yml`-ból a
+  `pwsh-local` beszúrás és a `permission` letiltás **törölve** (mentés:
+  `cordis.patch.yml.bak-20261201-052530-restore-sandbox`); a komponált config
+  ellenőrizve (`--dump-config`): `pwsh-sandbox` (win32) + `permission` presets,
+  `pwsh-local` nélkül.
+  **ÉRVÉNYBE LÉPÉS:** a futó harness `hmr`-je **ki van kapcsolva**, ezért a
+  patch-változás NEM hot-swapel (a 2026-11-30-i bejegyzés „azonnali érvénybe
+  lépés" állítása téves volt — a hatás akkor egy restart miatt látszott). A
+  sandboxolt út a **következő Harness-indításnál** él; a legbiztonságosabb ezt a
+  következő **tálca-indítással** együtt megtenni, mert akkor a boot-őr is aktív
+  (a `.new` build). Csak ⚙-újraindításnál a régi tálca még nem véd.
+  **MEGJEGYZÉS (helyesbítés):** a próbában `sandbox.denied: false` szerepelt, de
+  ez **nem hiba**: a `matchesSignature` szándékosan csak **sikertelen** futásra
+  (exit ≠ 0) jelez denialt, a próba parancsa viszont a hibás `Set-Content` után
+  továbbfutott és exit 0-val zárt. A `denialSignatures` egyébként már tartalmazza
+  az `access to the path` / `access is denied` mintát. A kényszerítés tehát jó,
+  a jelzés szemantikája helyes.
+  **(8) ISMÉTELHETŐ IZOLÁLT MÉRŐESZKÖZ — `tools\sandbox-probe.mjs` (2026-12-01).**
+  A (7) mérés kézi lépései egyetlen eszközbe kerültek: külön `DSH_HOME`-ot
+  (`%TEMP%\dsh-sandbox-probe-*`), szabad portot és `--from-default-profile web`
+  sablont használ, 4 esetet futtat (`read`, `write-inside`, `write-outside`,
+  `read2`), ellenőrzi a kényszerítést (kint írás `is denied`, a fájl nem jön
+  létre), a stabilitást (4. hívás), az 5 s-os plafont és a `workspace-write`
+  módot; a végén a saját gyermekét ellenőrzött PID-del leállítja és kitakarít.
+  **MÉRVE:** `node tools\sandbox-probe.mjs` → **13/13 PASS**, exit 0,
+  `SANDBOX-PROBE: MINDEN ZÖLD`. A futó Harnesshez nem nyúl. Ez a regresszió-
+  detektor: ha a néma timeout valaha visszatér, ez az eszköz elkapja.
+  **(9) A TELJES LÁNC-ÚJRAINDÍTÁS MEGTÖRTÉNT (2026-12-01 09:32, felhasználói
+  kérésre: „folytasd újraindítással").** A `state\restart-chain.ps1` + `.vbs`
+  (láthatatlan, §1.2) ellenőrzött PID-ekkel leállította a láncot (tálca 5724 →
+  ablakok → harness 13236 → proxy 4123 → robot 4180), majd a launcher
+  alkalmazta a `DshTray.exe.new` cserét. **Az első kísérlet nem futott le**: a
+  `Start-Process` nem idézőjelezte a szóközös VBS-útvonalat — a javított hívás
+  (`wscript //nologo //B "<vbs>"`, idézőjellel) után ment. **MÉRVE:** új tálca
+  **pid 17124** (09:32:26), `bin\DshTray.exe` = **82 432 B** (a `.new` eltűnt),
+  új token 09:32:41, boot-őr napló: `start attempt=1` → `token` (8,7 s) →
+  `good-snapshot`; a `state\harness-patch.good.yml` most **15 938 B** (a
+  visszaállított patch). **A sandbox ÉL:** kint írás (`C:\Users\info\…`)
+  **elutasítva** („Access to the path … is denied", a fájl nem jött létre), bent
+  írás siker; a `permission` presets a sandboxolt executorral bootolt. A L12-es
+  `npm run dev` a token pillanatában automatikusan újraindult (`run-4`).
+
 - `2026-11-30` (a `pwsh` tool némán elhalt minden parancsra — mérés, helyi javítás, upstream beadvány) —
   **a felhasználó: „ma két repótól is kaptam a képen láthatóhoz hasonló szöveget (raider és
   termeszetgyogyaszoktatas-L12). arra panaszkodnak, hogy a pwsh nem működik. nézd meg, hogy ez a friss

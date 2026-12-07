@@ -201,6 +201,19 @@ namespace DshTray
         private string _windowUrl = string.Empty;
         private volatile bool _awaitToken;   // harness-újraindítás után az új tokenre várunk
         private DateTime _awaitTokenSince = DateTime.MinValue; // mikor kezdtük a token-várást
+
+        // ── boot-őr (2026-12-01) ───────────────────────────────────────────
+        // MÉRT HIBA: egy rossz `cordis.patch.yml` sor (permission presets a
+        // sandbox nélküli pwsh-local fölött) a bootot a token ELŐTT megölte,
+        // a tálca 40 s-onként újraindította, és a felhasználó órákig nem tudta
+        // életre kelteni. A `HarnessBootGuard` a visszalépést, az utolsó jól
+        // induló patch automatikus visszaállítását, a biztonságos módot és az
+        // áramköri megszakítót adja — a részletek a HarnessBootGuard.cs-ben.
+        private HarnessBootGuard _bootGuard;
+        private volatile Process _harnessProc;        // az általunk indított harness folyamat
+        private DateTime _harnessStartedUtc = DateTime.MinValue;
+        private volatile bool _harnessTokenSeen;      // az aktuális indításunk kapott-e tokent
+        private DateTime _lastBootGateLogUtc = DateTime.MinValue; // boot-őr napló-fojtás
         private readonly bool _explicitShow; // kifejezett indítás (DshLauncher --show)
         /// <summary>Aktív asztal ablakának indítási ideje (a második asztal előindítéséhez).</summary>
         private DateTime _activeWindowStartedAt = DateTime.MinValue;
@@ -270,6 +283,21 @@ namespace DshTray
                     new UTF8Encoding(false));
             }
             catch (Exception ex) { Log.Error("tray.pid írás: " + ex.Message); }
+
+            // Boot-őr: a patch a `dsh web` profiljában él. A tálca MINDIG
+            // `dsh web`-et indít, ezért a profil neve rögzített.
+            try
+            {
+                string patchPath = Path.Combine(_cfg.DshHome, "profiles", "web", "cordis.patch.yml");
+                _bootGuard = new HarnessBootGuard(_cfg.StateDir, patchPath, m => Log.Info(m));
+                // Ha a tálca egy MÁR FUTÓ, egészséges Harness mellé indul, a
+                // jelenlegi patch bizonyítottan jó — ez lesz az első mentés.
+                // Ha viszont a Harness nem figyel (boot-hiba), a patch NEM
+                // bizonyított: ilyenkor nem mentjük el „jó" változatként.
+                if (Listening(_cfg.Port)) _bootGuard.SeedGoodIfMissing();
+            }
+            catch (Exception ex) { Log.Error("boot-őr inicializálás: " + ex.Message); }
+
             // KIFEJEZETT INDÍTÁS (`--show`, a DshLauncher adja át): a felhasználó
             // azért indította el az alkalmazást, hogy lássa az ablakot. A korábbi
             // bezárás-jelölő ilyenkor NEM érvényes — enélkül a kitűzött ikon első
@@ -817,8 +845,22 @@ namespace DshTray
                 EnsureHarness();
                 EnsureRobotPanel();
                 EnsureWindow();
+                string notice;
+                if (_bootGuard != null && _bootGuard.TryConsumeNotice(out notice)) ShowBootNotice(notice);
             }
             catch (Exception ex) { Log.Error("felügyelet: " + ex.Message); }
+        }
+
+        /// <summary>Boot-őr értesítés: a napló mellett a tálcán is látszik.</summary>
+        private void ShowBootNotice(string text)
+        {
+            try { Log.Error("boot-őr értesítés: " + text); } catch { }
+            try
+            {
+                if (_icon != null)
+                    _icon.ShowBalloonTip(8000, "DeepSeek Harness — boot-őr", text, ToolTipIcon.Warning);
+            }
+            catch { }
         }
 
         /// <summary>
@@ -872,9 +914,68 @@ namespace DshTray
                 null);
         }
 
+        /// <summary>
+        /// Elavult DSH credentials-zár eltakarítása a harness indítása előtt.
+        ///
+        /// MÉRT HIBA (2026-12-01): a `dsh-client-connection` írás közben létrehozza a
+        /// `.dsh\.credentials.yaml.lock` fájlt (tartalma a PID). Ha a folyamat
+        /// összeomlik, a zár bennmarad, és a KÖVETKEZŐ indítás
+        /// `atomic-write: timed out waiting for the writer lock` hibával elhal a
+        /// `connection` bejegyzésnél: nincs token-URL, nincs ablak — gép-újraindítás
+        /// után sem, mert a zár a felhasználói profilban marad.
+        ///
+        /// Ezért a zárat csak akkor vesszük el, ha a benne lévő PID NEM él; a fájlt
+        /// nem töröljük, hanem időbélyeges névre mozgatjuk (visszaállítható).
+        /// </summary>
+        private void CleanStaleCredentialsLock()
+        {
+            try
+            {
+                string home = Environment.GetEnvironmentVariable("DSH_HOME");
+                if (string.IsNullOrEmpty(home))
+                    home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dsh");
+                string lockPath = Path.Combine(home, ".credentials.yaml.lock");
+                if (!File.Exists(lockPath)) return;
+
+                string text = File.ReadAllText(lockPath).Trim();
+                int pid;
+                if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out pid) || pid <= 4)
+                {
+                    Log.Info("credentials-zár: ismeretlen tartalom — érintetlen");
+                    return;
+                }
+
+                bool alive = false;
+                try
+                {
+                    using (Process p = Process.GetProcessById(pid)) { alive = !p.HasExited; }
+                }
+                catch { alive = false; }
+                if (alive) return;
+
+                string dest = lockPath + ".stale-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+                File.Move(lockPath, dest);
+                Log.Info("credentials-zár: elavult (pid " + pid + " nem él) — áthelyezve: " + Path.GetFileName(dest));
+            }
+            catch (Exception ex) { Log.Error("credentials-zár tisztítás: " + ex.Message); }
+        }
+
         private void EnsureHarness()
         {
+            // 0) Beragadt boot: a port MÁR figyelhet úgy, hogy a token soha nem
+            //    érkezett meg (MÉRT HIBA 2026-12-01: a plugin-boot lefutott, a
+            //    folyamat élt, de a token-URL előtt elhalt a boot). A „Listening"
+            //    önmagában hamis életjel, ezért ezt külön vizsgáljuk.
+            CheckStuckBoot();
+
             if (Listening(_cfg.Port)) return;
+
+            // Elavult credentials-zár eltakarítása MÉG a folyamat indítása előtt:
+            // a MÉRT hiba (2026-12-01) szerint egy korábbi összeomlás bennhagyta a
+            // `.dsh\.credentials.yaml.lock` fájlt, és az új Harness a `connection`
+            // plugin mountolásakor `atomic-write: timed out waiting for the writer
+            // lock` hibával elhalt — token nélkül, ablak nélkül, gép-újraindítás után is.
+            CleanStaleCredentialsLock();
 
             // ── dupla indítás elleni védelem (2026-11-13) ───────────────────
             // MÉRT HIBA: a tálca és a `restart-harness.ps1 -Force` ugyanabban a
@@ -908,7 +1009,12 @@ namespace DshTray
                 try
                 {
                     string pidFile = Path.Combine(_cfg.StateDir, "harness.pid");
-                    if (File.Exists(pidFile) && (DateTime.Now - File.GetLastWriteTime(pidFile)).TotalSeconds < 25)
+                    // A friss pid-fájl a bootoló folyamaté lehet — DE ha a MI
+                    // indításunk token nélkül kilépett, a fájl a HALOTT
+                    // folyamaté, tehát nem kell megvárni a 25 másodperces
+                    // ablakot (különben a visszalépés 40 s-os lavinává válik).
+                    bool ourExit = _bootGuard != null && _bootGuard.JustExitedWithoutToken;
+                    if (File.Exists(pidFile) && (DateTime.Now - File.GetLastWriteTime(pidFile)).TotalSeconds < 25 && !ourExit)
                     {
                         Log.Info("harness indítás kihagyva: a pid-fájl friss — a harness éppen indul");
                         return;
@@ -921,6 +1027,26 @@ namespace DshTray
                     Log.Error("harness nem indul: nincs dsh bin.js");
                     return;
                 }
+
+                // ── boot-őr: várakozás / eszkaláció / áramköri megszakító ───
+                // Az eszkaláció itt, a start ELŐTT fut: az első hiba után a jó
+                // patch visszaállítása, a második után a biztonságos mód (a
+                // patch félretétele) — így a soron következő indítás már a
+                // javított állapotot próbálja, nem ugyanazt a hibát.
+                string guardReason;
+                if (_bootGuard != null && !_bootGuard.ShouldStart(out guardReason))
+                {
+                    // Csak akkor naplózzuk, ha a helyzet változott vagy eltelt egy
+                    // perc: különben a várakozás 20 s-onként ugyanazt írná.
+                    if (!string.IsNullOrEmpty(guardReason)
+                        && (DateTime.UtcNow - _lastBootGateLogUtc).TotalSeconds > 60)
+                    {
+                        _lastBootGateLogUtc = DateTime.UtcNow;
+                        Log.Info(guardReason);
+                    }
+                    return;
+                }
+
                 Log.Info("harness nem válaszol a " + _cfg.Port + " porton — indítás");
                 // ÚJ TOKENRE VÁRÁS (2026-11-18, mért hiba): a state\harness.url és
                 // a harness.log UTOLSÓ sora a most leállított harness HALOTT
@@ -934,16 +1060,29 @@ namespace DshTray
                 // nyit ablakot (legfeljebb 60 s, §1.7).
                 _awaitToken = true;
                 _awaitTokenSince = DateTime.UtcNow;
+                Process started;
                 int pid = StartNode(_cfg.DshBin,
                     "web --host 127.0.0.1 --port " + _cfg.Port + " --no-open",
                     Path.GetDirectoryName(_cfg.DshBin),
                     Path.Combine(_cfg.StateDir, "harness.log"),
                     Path.Combine(_cfg.StateDir, "harness.err.log"),
                     CaptureTokenUrl,
-                    HarnessHeapFlags);
+                    HarnessHeapFlags,
+                    out started);
                 Log.Info("harness node flags: " + HarnessHeapFlags);
                 Log.Info("harness pid=" + pid);
                 _windowUrl = string.Empty;
+                _harnessProc = started;
+                _harnessStartedUtc = DateTime.UtcNow;
+                _harnessTokenSeen = false;
+                if (_bootGuard != null) _bootGuard.OnStart(pid);
+                AttachHarnessExit(started);
+                if (pid == 0 && _bootGuard != null)
+                {
+                    // A node el sem indult (pl. nincs node a PATH-ban): nincs
+                    // folyamat, aminek a kilépésére várnánk, ezért itt jelezzük.
+                    _bootGuard.OnExit(0, -1, 0);
+                }
             }
             finally
             {
@@ -953,6 +1092,100 @@ namespace DshTray
                     gate.Dispose();
                 }
             }
+        }
+
+        /// <summary>
+        /// Beragadt boot észlelése és megszüntetése.
+        ///
+        /// Két eset (mindkettő MÉRT 2026-12-01):
+        ///  (a) a MI indításunk 90 s alatt nem adott tokent, de a folyamat él;
+        ///  (b) IDEGEN indítás (⚙ újraindítás, kézi `dsh web`) után a port figyel,
+        ///      a `harness.pid` friss (a dsh-process-guard írja bootkor), de a
+        ///      `harness.url` régebbi — a boot a token előtt megállt.
+        /// A (b) ág csak akkor öl, ha a `harness.url` LÉTEZIK és régebbi: ha nincs
+        /// url-fájl, nem tudjuk megkülönböztetni a kézi indítástól, ezért békén
+        /// hagyjuk. A leállítás után a boot-őr visszalépéssel indít újat.
+        /// </summary>
+        private void CheckStuckBoot()
+        {
+            try
+            {
+                Process p = _harnessProc;
+                if (p != null && !_harnessTokenSeen && _harnessStartedUtc != DateTime.MinValue)
+                {
+                    bool alive;
+                    try { alive = !p.HasExited; } catch { alive = false; }
+                    if (alive && (DateTime.UtcNow - _harnessStartedUtc).TotalSeconds > 90)
+                    {
+                        Log.Error("harness boot: 90 s alatt nincs token — beragadt boot, a folyamat leállítása");
+                        if (_bootGuard != null) _bootGuard.OnStuck(p.Id, "nincs token 90 s alatt");
+                        KillHarnessProcess(p);
+                        return;
+                    }
+                }
+
+                if (!Listening(_cfg.Port)) return;
+                string pidFile = Path.Combine(_cfg.StateDir, "harness.pid");
+                if (!File.Exists(pidFile)) return;
+                DateTime pidAt = File.GetLastWriteTimeUtc(pidFile);
+                if ((DateTime.UtcNow - pidAt).TotalMinutes > 5) return;   // nem friss boot
+                if ((DateTime.UtcNow - pidAt).TotalSeconds < 120) return; // még bootolhat
+                if (!File.Exists(_cfg.UrlFile)) return;                   // nem eldönthető
+                DateTime urlAt = File.GetLastWriteTimeUtc(_cfg.UrlFile);
+                if (urlAt >= pidAt) return;                               // van friss token
+
+                Log.Error("harness boot: a port figyel, de 120 s alatt nincs friss token — beragadt boot, leállítás");
+                if (_bootGuard != null) _bootGuard.OnStuck(0, "beragadt boot (port figyel, token nélkül)");
+                StopPort(_cfg.Port);
+            }
+            catch (Exception ex) { Log.Error("boot-őr (beragadt boot): " + ex.Message); }
+        }
+
+        /// <summary>A harness folyamat kilépésének figyelése (boot-őr visszalépéshez).</summary>
+        private void AttachHarnessExit(Process proc)
+        {
+            if (proc == null) return;
+            try
+            {
+                proc.EnableRaisingEvents = true;
+                proc.Exited += (s, e) => OnHarnessExited(s as Process);
+                if (proc.HasExited) OnHarnessExited(proc);
+            }
+            catch (Exception ex) { Log.Error("harness Exited figyelő: " + ex.Message); }
+        }
+
+        private void OnHarnessExited(Process proc)
+        {
+            if (proc == null) return;
+            int code = -1;
+            try { code = proc.ExitCode; } catch { }
+            long uptime = _harnessStartedUtc == DateTime.MinValue
+                ? -1
+                : (long)Math.Max(0, (DateTime.UtcNow - _harnessStartedUtc).TotalMilliseconds);
+            bool hadToken = _harnessTokenSeen;
+            if (!hadToken && !_stopping && _bootGuard != null)
+            {
+                try { _bootGuard.OnExit(proc.Id, code, uptime); } catch { }
+            }
+            Log.Info("harness folyamat kilépett: pid " + proc.Id + ", exit " + code
+                + ", uptime " + uptime + " ms" + (hadToken ? " (token volt)" : " (TOKEN NÉLKÜL)"));
+        }
+
+        /// <summary>
+        /// A saját, ellenőrzött gyermekfolyamat leállítása. NEM név szerinti ölés
+        /// (§1.6): a Process objektum a saját indításunké, a pid és a fogópont
+        /// azonos.
+        /// </summary>
+        private void KillHarnessProcess(Process proc)
+        {
+            try
+            {
+                if (proc == null) return;
+                if (proc.HasExited) return;
+                proc.Kill();
+                Log.Info("harness leállítva (ellenőrzött gyermek-pid " + proc.Id + ")");
+            }
+            catch (Exception ex) { Log.Error("harness leállítás: " + ex.Message); }
         }
 
         /// <summary>
@@ -975,6 +1208,15 @@ namespace DshTray
                 // már nem eshetnek vissza.
                 _awaitToken = false;
                 _awaitTokenSince = DateTime.MinValue;
+                _harnessTokenSeen = true;
+                // Boot-őr: ez a boot bizonyítottan sikeres, tehát a jelenlegi
+                // patch az „utolsó jól induló" változat (visszaállítási pont).
+                if (_bootGuard != null) { try { _bootGuard.OnToken(url); } catch { } }
+                // Az ablak-indítási hullámkorlát nullázása: a hiba előtti
+                // sikertelen próbák felemésztették a 10 perces keretet, ezért a
+                // helyreállt Harness ablaka percekig nem nyílt meg (MÉRT 2026-12-01).
+                _windowStarts = 0;
+                _windowWindow = DateTime.MinValue;
                 Log.Info("uj token elmentve: " + url.Substring(0, Math.Min(60, url.Length)) + "...");
             }
             catch (Exception ex) { Log.Error("token mentes: " + ex.Message); }
@@ -1191,6 +1433,19 @@ namespace DshTray
                               string outLog, string errLog, Action<string> onLine,
                               string nodeFlags = "")
         {
+            Process ignored;
+            return StartNode(script, extraArgs, workDir, outLog, errLog, onLine, nodeFlags, out ignored);
+        }
+
+        /// <summary>
+        /// Ugyanaz, de visszaadja az indított folyamat objektumát is — a boot-őr
+        /// ezen figyeli a token nélküli kilépést és a beragadt bootot.
+        /// </summary>
+        private int StartNode(string script, string extraArgs, string workDir,
+                              string outLog, string errLog, Action<string> onLine,
+                              string nodeFlags, out Process started)
+        {
+            started = null;
             try
             {
                 string outDir = Path.GetDirectoryName(outLog);
@@ -1228,6 +1483,7 @@ namespace DshTray
                 proc.Start();
                 proc.BeginOutputReadLine();
                 proc.BeginErrorReadLine();
+                started = proc;
                 return proc.Id;
             }
             catch (Exception ex)

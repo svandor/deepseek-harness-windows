@@ -1,6 +1,6 @@
 {
   "name": "dsh-sandbox-sentinel",
-  "version": "0.1.0",
+  "version": "0.3.1",
   "private": true,
   "description": "A sandbox NÉMA hibaosztályainak felismerése és lefordítása cselekvéssé: a tool-kimenethez fűzött pontos útmutató + session-indító súgó.",
   "type": "module",

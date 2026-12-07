@@ -89,6 +89,45 @@ import { classifyRepository, normalizeRepoPath } from "./repo-meta.js";
 
 import { pickReusableRun } from "./terminal-runs.js";
 
+/**
+ * A Windows PowerShell abszolút útja (minden spawn ezt használja).
+ *
+ * MÉRT HIBA (2026-12-01): a tálcából induló Harness gyermekfolyamatában a
+ * `powershell.exe` PATH-feloldása elbukik (`spawn powershell.exe ENOENT`,
+ * errno -4058, `path: 'powershell.exe'`), és mivel a terminál-panel `spawn`-ján
+ * nem volt `error` kezelő, a kezeletlen `error` esemény AZ EGÉSZ HARNESS-T
+ * megölte („beindítottam, de pár perc után megint összeomlott”). Ezért a héjat
+ * abszolút úttal indítjuk, a PATH-ra nem hagyatkozunk.
+ *
+ * A `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe` a Windows
+ * beépített PowerShell 5.1-je; ha valamiért nincs meg, marad a név szerinti
+ * feloldás (a régi viselkedés).
+ */
+const WINDOWS_SHELL = resolveWindowsShell();
+
+/**
+ * A héj útvonalának tiszta feloldása (tesztelhető: platform és env befecskendezhető).
+ * @param {string} [platform] - `process.platform` értéke.
+ * @param {Record<string, string | undefined>} [env] - a környezet (SystemRoot/WINDIR).
+ * @param {(path: string) => boolean} [exists] - létezés-ellenőrző (alapból `existsSync`).
+ * @returns {string} a futtatandó héj útvonala vagy neve.
+ */
+function windowsShellPath(platform = process.platform, env = process.env, exists = existsSync) {
+  if (platform !== "win32") return "/bin/sh";
+  const systemRoot = env.SystemRoot || env.WINDIR || "C:\\Windows";
+  const candidate = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return exists(candidate) ? candidate : "powershell.exe";
+}
+
+/** A modul-betöltéskor egyszer feloldott héj (a `WINDOWS_SHELL` értéke). */
+function resolveWindowsShell() {
+  try {
+    return windowsShellPath();
+  } catch {
+    return process.platform === "win32" ? "powershell.exe" : "/bin/sh";
+  }
+}
+
 /** Package root, used for the static asset directory. */
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -929,7 +968,9 @@ async function handleGithubAction(req, res) {
         return;
       }
       const args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script, "-NoRestart"];
-      const patchChild = spawn("powershell.exe", args, { detached: true, stdio: "ignore", windowsHide: true });
+      const patchChild = spawn(WINDOWS_SHELL, args, { detached: true, stdio: "ignore", windowsHide: true });
+      // Kezeletlen `error` esemény megölné a Harness-t (2026-12-01), ezért itt elnyeljük.
+      patchChild.on("error", () => { });
       patchChild.unref();
 
       // A restart ugyanazon az úton, mint a `restart` action: a tálcára bízva,
@@ -1014,7 +1055,7 @@ async function handleGithubAction(req, res) {
       const message = url.searchParams.get("message");
       if (message) args.push("-Message", message);
       if (dry) args.push("-DryRun");
-      const child = spawn("powershell.exe", args, {
+      const child = spawn(WINDOWS_SHELL, args, {
         cwd: REPO_ROOT,
         // MÉRT HIBA (2026-11-16 13:18): `detached: true` mellett a gyermek
         // `powershell.exe` SOHA nem futott le (a `DETACHED_PROCESS` miatt nincs
@@ -1993,7 +2034,7 @@ function survivorPidsByWorkspace(targets) {
       "  for ($k = 0; $k -lt $ndl.Count; $k++) { if ($cl.IndexOf($ndl[$k], [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { Write-Output ('{0}|{1}|{2}|{3}|{4}' -f $idx[$k], $_.ProcessId, $_.ParentProcessId, $(if ($null -eq $_.CreationDate) { '' } else { $_.CreationDate.ToUniversalTime().ToString('o') }), $cl); break } }",
       "}"
     ].join("\n");
-    const probe = spawnSync("powershell.exe", [
+    const probe = spawnSync(WINDOWS_SHELL, [
       "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script
     ], { windowsHide: true, timeout: 15000, encoding: "utf8" });
     const matched = [];
@@ -2460,7 +2501,8 @@ function startRun(workspace, command, owner) {
   // projekt két külön terminál-fakként és két `runs.json`-rekordként élne.
   const canonical = canonicalWorkspace(workspace);
   const cwd = canonical.length > 0 ? canonical : workspace;
-  const shell = process.platform === "win32" ? "powershell.exe" : "/bin/sh";
+  // Abszolút út: a PATH-feloldás a harness gyermekében MÉRTEN elbukhat (ENOENT).
+  const shell = WINDOWS_SHELL;
   // `-NoExit -Command -` reads statements from stdin and keeps the session.
   const shellArgs = process.platform === "win32"
     ? ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", "-"]
@@ -2505,7 +2547,23 @@ function startRun(workspace, command, owner) {
 
   child.stdout?.on("data", (chunk) => appendOutput(run, chunk.toString()));
   child.stderr?.on("data", (chunk) => appendOutput(run, chunk.toString()));
+  // MÉRT HIBA (2026-12-01): a kezeletlen `error` esemény (pl. `spawn
+  // powershell.exe ENOENT`) AZ EGÉSZ HARNESS-T megölte. Itt a futás hibaként zárul.
+  child.on("error", (error) => {
+    run.spawnFailed = true;
+    run.done = true;
+    run.code = null;
+    appendOutput(run, "\r\n[hiba: a hej nem indithato: "
+      + String(error && error.message ? error.message : error) + "]\r\n");
+    run.pid = null;
+    persistRuns();
+  });
   child.on("close", (code) => {
+    if (run.spawnFailed === true) {
+      run.pid = null;
+      persistRuns();
+      return;
+    }
     run.done = true;
     run.code = code;
     appendOutput(run, "\r\n[vege, kilepesi kod: " + String(code) + "]\r\n");
@@ -2613,7 +2671,7 @@ function descendantPids(rootPid) {
       "Walk $root",
       "$order -join ','"
     ].join("; ");
-    const result = spawnSync("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], {
+    const result = spawnSync(WINDOWS_SHELL, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], {
       encoding: "utf8",
       windowsHide: true,
       timeout: 15000
@@ -2674,7 +2732,7 @@ function killRecoveredRun(run) {
     if (isAlive(target.pid) !== true) continue;
     let commandLine = "";
     try {
-      const probe = spawnSync("powershell.exe", [
+      const probe = spawnSync(WINDOWS_SHELL, [
         "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
         `(Get-CimInstance Win32_Process -Filter 'ProcessId=${target.pid}').CommandLine`
       ], { windowsHide: true, timeout: 8000, encoding: "utf8" });
@@ -5839,6 +5897,8 @@ export { CHINESE_HOLIDAYS, beijingDay, holidaysCovered, isChineseHoliday, PEAK_W
  * merhetok.
  */
 export { runLogPath, appendToRunOutput, tailRunLog };
+/** A héj-feloldó (teszt: `test/shell-path.test.mjs`) — a PATH-ra hagyatkozás hibája miatt. */
+export { windowsShellPath, WINDOWS_SHELL };
 
 
 

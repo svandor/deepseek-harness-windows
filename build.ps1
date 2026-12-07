@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Builds the native DSH window launcher (bin\DshWindow.exe).
 
@@ -251,6 +251,7 @@ if ($LauncherLocked) {
 # ciklust: egyetlen folyamat tartja életben a harness node-ot, a fallback proxyt
 # és az ablakot, és ez futtatja az ütemezett karbantartást is.
 $TraySrc = Join-Path $Root 'src\DshTray.cs'
+$BootGuardSrc = Join-Path $Root 'src\HarnessBootGuard.cs'
 $TrayExe = Join-Path $OutDir 'DshTray.exe'
 if (Test-Path $TraySrc) {
   $trayRefs = @(
@@ -279,6 +280,9 @@ if (Test-Path $TraySrc) {
   if (Test-Path $Icon) { $trayArgs += "-win32icon:$Icon" }
   $trayArgs += ($trayRefs | ForEach-Object { "-r:$_" })
   $trayArgs += $TraySrc
+  # Boot-őr: visszalépés + az utolsó jól induló patch automatikus visszaállítása
+  # + biztonságos mód (2026-12-01: egy rossz patch a bootot a token előtt ölte meg).
+  if (Test-Path $BootGuardSrc) { $trayArgs += $BootGuardSrc }
   if (Test-Path $PendingUpdateSrc) { $trayArgs += $PendingUpdateSrc }
 
   & $csc @trayArgs 2>&1 | ForEach-Object { Write-Host $_ }

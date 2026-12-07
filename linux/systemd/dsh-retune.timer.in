@@ -1,0 +1,13 @@
+[Unit]
+# Naponta 03:30 (a Windows-os ütemezett feladat időpontja). Nincs Duration és
+# nincs StopAtDurationEnd — pontosan az a hibaosztály (AGENTS.md 3.1), ami
+# Windows-on néma leállást okozott: itt ez a fogalom nem is létezik.
+Description=DeepSeek Harness model retune (naponta)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

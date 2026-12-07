@@ -1,0 +1,37 @@
+# ============================================================================
+#  Linux: agent-oldali pluginok a presetbe (a 4 insert)
+#
+#  Ezt a blokkot az `install.sh` fűzi a
+#  `~/.dsh/.agent-presets/standard-free/agent.cordis.yml` VÉGÉRE, ha az még nem
+#  tartalmazza a projekt-pluginokat (a Windows-os presetből származik, 2026-12-07).
+#
+#  MIÉRT A PRESETBEN: ezek a pluginok a MODELL eszközeit adják (terminál,
+#  böngésző, sandbox-jelzőtábla, lezárási közlés őr), ezért az agent-kompozíció
+#  részei, nem a profil-patché (az a host-oldali felületet bővíti).
+# ============================================================================
+
+# ── ágens-terminál tool ──────────────────────────────────────────────────
+# A beépített terminál-panel (dsh-ui-extras) állapotát fájl-postafiókon éri el.
+- id: tool-terminal
+  name: dsh-terminal-tool
+
+# ── böngésző tool ────────────────────────────────────────────────────────
+# A böngészőt a HOST processz indítja (headless Chromium + CDP), mert a
+# sandboxban a Chromium nem tud elindulni. Linuxon a Chromiumot a plugin
+# `findBrowser()`-je keresi: chromium / chromium-browser / google-chrome.
+# Hatókör: loopback | lan | any.
+- id: tool-browser
+  name: dsh-browser
+
+# ── sandbox jelzőtábla ───────────────────────────────────────────────────
+# A tool-kimenet néma sandbox-hibáit fordítja cselekvéssé + session-súgó.
+- id: sandbox-sentinel
+  name: dsh-sandbox-sentinel
+
+# ── háttér-ágens lezárási közlés őr ──────────────────────────────────────
+# A szülő saját `interrupt_agent` kérése miatti lezárási közlés ne legyen a
+# kör válasza (a plugin a `agent/pre-step` vízesésben üresen indítja az ilyen
+# lépést, így a kör a valódi válasszal zárul).
+# Elnyelés naplója: ~/.dsh/settlement-guard.log
+- id: settlement-guard
+  name: dsh-settlement-guard

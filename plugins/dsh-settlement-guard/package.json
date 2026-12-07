@@ -1,6 +1,6 @@
 {
   "name": "dsh-settlement-guard",
-  "version": "0.1.0",
+  "version": "0.3.1",
   "private": true,
   "description": "A háttér-ágens lezárási közlése ne legyen a kör válasza: a szülő saját leállítási kérése miatti közlés nem indít modell-lépést.",
   "type": "module",

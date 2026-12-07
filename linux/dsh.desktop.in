@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=DeepSeek Harness
+Name[hu]=DeepSeek Harness
+Comment=Open the DeepSeek Harness window (Chromium app mode)
+Comment[hu]=A DeepSeek Harness ablaka (Chromium app mód)
+Exec=@REPO@/linux/dsh-window.sh
+Icon=utilities-terminal
+Terminal=false
+Categories=Development;Utility;
+StartupWMClass=DeepSeekHarness
+Keywords=deepseek;harness;ai;agent;
