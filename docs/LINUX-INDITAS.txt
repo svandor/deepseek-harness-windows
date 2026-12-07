@@ -7,6 +7,7 @@
              (a repó minden másolatában ugyanezen az úton van)
 
  Állapot:    2026-12-07, a v0.3.1 kiadással együtt (commit: lásd `git log -1`)
+ Lap-verzió: 2  (az 1. kiadású nyomtatott példányhoz képest: 1. pont + 10. pont)
  Nyelv:      magyar (üzemeltetési lap; a részletes terv kétnyelvű)
  Nyomtatás:  lásd a 9. pontot (78 karakter széles, monospace 9-10 pt)
 
@@ -264,6 +265,63 @@
 
    Beállítás: monospace (Courier/DejaVu Sans Mono), 9-10 pt, A4, 78 karakter
    széles — így a fenti táblák nem törnek el.
+
+--------------------------------------------------------------------------------
+ 10. A PROFIL MENTETTSÉGE — mi marad meg, mi nem, hogyan mentsd
+--------------------------------------------------------------------------------
+
+ RÖVIDEN: a beállítások és a kulcsok TARTÓSak a lemezen (~/.dsh), a felület
+ BELÉPÉSE viszont NEM: minden indulásnál új token keletkezik.
+
+ 10.1 MI MARAD MEG (újraindítás, frissítés, gép-újraindítás után is)
+   ~/.dsh/settings.yaml          providerek, modell-lista, keretek
+   ~/.dsh/.credentials.yaml      API-kulcsok  <- ez a "bejelentkezés"
+   ~/.dsh/profiles/web/          a kompozíció + a saját patch
+   ~/.dsh/.agent-presets/        a modell eszközei
+   ~/.dsh/sessions/              az összes beszélgetés-előzmény
+   ~/.dsh/storages/, attachments/
+   ~/.dsh/.anonymous-user-id      anonim UUID (telemetria/feedback)
+   A motor (npm csomag) és a ~/.dsh külön helyen van: a motor frissítése
+   (npm i -g ...) NEM érinti a fentieket, és a telepítés sem írja felül.
+
+ 10.2 MI NEM MARAD MEG — a web UI token
+   Minden indításnál ÚJ token kerül a ~/.dsh/dsh-web/harness.log-ba; a régi
+   URL-re a felület 401-et ad. Ezért a linux/dsh-window.sh mindig a friss
+   naplóból olvassa. A böngésző-könyvjelző tehát újraindítás után elavul —
+   ez nem hiba, ez a helyi felület védelme.
+
+ 10.3 AZ install.sh NEM RONTJA EL A PROFILT (mentés-garancia)
+   * profil-patch: ha már létezik, csak akkor nyúl hozzá, ha a saját
+     bejegyzéseink NINCSENEK benne — és akkor is csak .bak-<időbélyeg> mentés
+     után, figyelmeztetéssel (a tartalmat nem írja át).
+   * preset: a végére FŰZ (előtte .bak-<időbélyeg>), nem írja újra.
+   * plugin-symlink: ha egy név már foglalt, .bak-<időbélyeg>-re nevezi át,
+     nem törli. Törlés sehol nincs a szkriptben.
+
+ 10.4 A REPÓBAN / A KIADÁSBAN MI VAN EBBŐL
+   Semmi személyes. Csak sablonok:
+     linux/profile/cordis.patch.example.yml   (profil-patch minta)
+     linux/preset-inserts.yml                 (preset-bővítés)
+   A ~/.dsh tartalma (settings, kulcsok, sessionök) NEM kerül a git-be és
+   NEM része a kiadási csomagoknak (a kiadás titok-auditja ezt ellenőrzi).
+
+ 10.5 MENTÉS ÉS VISSZAÁLLÍTÁS (kézi, bármikor)
+   Mentés:
+     tar czf ~/dsh-mentes-$(date +%F).tar.gz \
+       -C ~ .dsh/settings.yaml .dsh/.credentials.yaml .dsh/profiles \
+       .dsh/.agent-presets .dsh/sessions .dsh/storages .dsh/attachments
+     chmod 600 ~/dsh-mentes-*.tar.gz
+   Visszaállítás (friss Linux-gépen, a motor telepítése UTÁN, a harness
+   leállítva: systemctl --user stop dsh-harness.service):
+     tar xzf dsh-mentes-*.tar.gz -C ~
+     chmod 700 ~/.dsh ; chmod 600 ~/.dsh/.credentials.yaml
+   Utána: bash install.sh --dry-run  ->  bash install.sh --systemd
+
+ 10.6 WINDOWS -> LINUX
+   A fenti öt elem vihető (settings, credentials, profiles, presets,
+   sessions+storages). Ami NEM vihető: a Windows-os tálca-állapot
+   (state/harness.url, *.pid, panel-layout) — ezek platform- és
+   folyamat-specifikusak; a Linux-oldali token a motor naplójából jön.
 
 --------------------------------------------------------------------------------
  MÉRÉSI ALAP — mi mérve, mi nem
