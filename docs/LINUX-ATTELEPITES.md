@@ -180,6 +180,38 @@ Legnagyobb tételek (javítandó sorrendben):
 
 ---
 
+### 5.1 Pluginonkénti verdikt (ellenőrzött, 15 plugin)
+
+Egy korábbi felderítő jelentés (`state\plugin-survey-report.md`, nem követett
+fájl) három ponton tévedett, ezért a tábla a forrásfájlokból ellenőrzött állapot:
+a `dsh-browser`-re írta a `dsh-devadmin` Windows-kódját (WINDIR, `cscript`,
+`php.exe` — a browserben 0 találat); a `dsh-hazi-robot`-nál és a `dsh-koltseg`-nél
+hiányzó `install.ps1`-t állított (mindkettőben **van**); a `dsh-ui-extras`-ra
+pedig „nincs kliens Linuxon"-t (a kliens web-bundle, platformfüggetlen).
+
+| plugin | verdikt | konkrét teendő |
+|---|---|---|
+| `dsh-auto-status` | **portable** | nincs `.js` Windows-minta; `install.ps1` sincs → csak symlink |
+| `dsh-model-pin` | **portable** | tiszta Node; `pin.json` + settings-szekció |
+| `dsh-rule-guard` | **portable** | a motor platformfüggetlen; a `policy.json` Linux-mintái bővítendők (5. pont) |
+| `dsh-session-auto-continue` | **portable** | boot-utáni folytatás, nincs platformág |
+| `dsh-settlement-guard` | **portable** | `agent/pre-step` szűrő, nincs platformág |
+| `dsh-terminal-tool` | **portable** | fájl-postafió (`state\terminal-*.json`); a panel oldala a `dsh-ui-extras` |
+| `dsh-heap-guard` | **portable** | `nvidia-smi` Linuxon is van (opcionális) |
+| `dsh-browser` | **kis javítás** | `lib\edge.js:18–21` Edge-útvonalak → Chromium-jelöltek; a CDP + profilkezelés változatlan |
+| `dsh-koltseg` | **kis javítás** | `lib\engine\calc.js:22` `isWindows`-ág; meghajtóbetűs alapértékek (`D:\Szerver`, `D:\Herd`) |
+| `dsh-ftp-deploy` | **kis javítás** | `lib\engine\paths.js:4` `%APPDATA%\Felpuffanto`; `lib\engine\secrets.js:16–17` PowerShell-hívás; junction-feltételezés `profiles.js:54–57` |
+| `dsh-hazi-robot` | **kis javítás** | a BOT-mappa alapértéke (`C:\Szerver\…\bot`) → a repóhoz relatív (`HAZIROBOT_DIR` már felülírja) |
+| `dsh-process-guard` | **kis javítás** | `lib\identity.js:64,177` `Get-CimInstance Win32_Process` → `/proc/<pid>/stat` starttime; a leállítás már platformfüggő (`identity.js:355`: `taskkill.exe` / `kill`) |
+| `dsh-sandbox-sentinel` | **kis javítás** | a hét Windows-osztály (`pipe-capture`, `msys-sh`, `schannel`, `chromium`, `node-spawn`, `sandbox-write`, `access-denied-hu`) → Linux-osztályok (8. pont) |
+| `dsh-ui-extras` | **portolás (legnagyobb)** | `spawn powershell.exe` (terminál-panel), `cmd.exe /c start` (~799), `taskkill /F /T` (2749–2794), CIM-parancssor (2709), PowerShell életjel-lista (2033), `lib\index.js:127` már ad `/bin/sh`-t; a **kliens bundle platformfüggetlen**, nem kell újraírni |
+| `dsh-devadmin` | **újraépítés / eldobás** | `tools\dev.ps1` (Caddy + `php-cgi` + hosts), `%APPDATA%` Startup, `cscript`/VBS, `php.exe` junction — Linuxon `caddy` + `php-fpm` + `/etc/hosts` (root) a helyettesítő; a Windows-os admin-rész nem portolható |
+
+`install.ps1`: **13/15**-ben van; hiányzik a `dsh-auto-status`-ból és a
+`dsh-ui-extras`-ból (ezeknél csak symlink kell, a YAML-bejegyzés kézzel megy).
+
+---
+
 ## 6. Ami nem portolható — helyette más
 
 | Windows komponens | méret | mit tesz | Linux megfelelő |

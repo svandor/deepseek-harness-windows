@@ -184,6 +184,39 @@ Largest items (in fixing order):
 
 ---
 
+### 5.1 Per-plugin verdict (verified, 15 plugins)
+
+An earlier survey report (`state\plugin-survey-report.md`, an untracked file) was
+wrong in three places, so the table below is verified from the source files: it
+attributed `dsh-devadmin`'s Windows code to `dsh-browser` (WINDIR, `cscript`,
+`php.exe` — zero hits in the browser plugin); it claimed `install.ps1` was missing
+for `dsh-hazi-robot` and `dsh-koltseg` (both **have** it); and it said
+`dsh-ui-extras` has "no client on Linux" (the client is a web bundle, platform
+independent).
+
+| plugin | verdict | concrete work |
+|---|---|---|
+| `dsh-auto-status` | **portable** | no Windows pattern in `.js`; no `install.ps1` either → symlink only |
+| `dsh-model-pin` | **portable** | pure Node; `pin.json` + settings section |
+| `dsh-rule-guard` | **portable** | the engine is platform neutral; the Linux patterns in `policy.json` must be extended (§8) |
+| `dsh-session-auto-continue` | **portable** | post-boot continuation, no platform branch |
+| `dsh-settlement-guard` | **portable** | `agent/pre-step` filter, no platform branch |
+| `dsh-terminal-tool` | **portable** | file mailbox (`state\terminal-*.json`); the panel side lives in `dsh-ui-extras` |
+| `dsh-heap-guard` | **portable** | `nvidia-smi` exists on Linux too (optional) |
+| `dsh-browser` | **small fix** | `lib\edge.js:18–21` Edge paths → Chromium candidates; CDP + profile handling unchanged |
+| `dsh-koltseg` | **small fix** | `lib\engine\calc.js:22` `isWindows` branch; drive-letter defaults (`D:\Szerver`, `D:\Herd`) |
+| `dsh-ftp-deploy` | **small fix** | `lib\engine\paths.js:4` `%APPDATA%\Felpuffanto`; `lib\engine\secrets.js:16–17` PowerShell call; junction assumption `profiles.js:54–57` |
+| `dsh-hazi-robot` | **small fix** | BOT dir default (`C:\Szerver\…\bot`) → repo-relative (`HAZIROBOT_DIR` already overrides) |
+| `dsh-process-guard` | **small fix** | `lib\identity.js:64,177` `Get-CimInstance Win32_Process` → `/proc/<pid>/stat` starttime; the kill path is already platform-gated (`identity.js:355`: `taskkill.exe` / `kill`) |
+| `dsh-sandbox-sentinel` | **small fix** | the seven Windows classes (`pipe-capture`, `msys-sh`, `schannel`, `chromium`, `node-spawn`, `sandbox-write`, `access-denied-hu`) → Linux classes (§8) |
+| `dsh-ui-extras` | **port (largest)** | `spawn powershell.exe` (terminal panel), `cmd.exe /c start` (~799), `taskkill /F /T` (2749–2794), CIM command line (2709), PowerShell liveness list (2033); `lib\index.js:127` already returns `/bin/sh` on non-win32; the **client bundle is platform independent**, no rewrite needed |
+| `dsh-devadmin` | **rebuild / drop** | `tools\dev.ps1` (Caddy + `php-cgi` + hosts), `%APPDATA%` Startup, `cscript`/VBS, `php.exe` junction — on Linux `caddy` + `php-fpm` + `/etc/hosts` (root); the Windows admin part is not portable |
+
+`install.ps1`: present in **13 of 15**; missing in `dsh-auto-status` and
+`dsh-ui-extras` (symlink only there, the YAML entry is manual).
+
+---
+
 ## 6. What cannot be ported — and what replaces it
 
 | Windows component | size | what it does | Linux replacement |
