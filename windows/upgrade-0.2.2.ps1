@@ -91,49 +91,67 @@ if ($version -notmatch '0\.2\.2') {
 
 # --- 2b) engine-feloldás a NATÍV TÁLCÁHOZ --------------------------------
 # MÉRT CSAPDA (2026-12-08): a tálca NEM a globális npm-telepítést indítja, hanem
-# a `FindDshBin()`-nel a LEGFRISSEBB npx-cache bin.js-t (src\DshTray.cs:642–661),
-# illetve a `state\tray-config.json` `dshBin` mezőjét. A fenti `npm install -g`
-# önmagában tehát NEM lépne életbe: a tálca továbbra is a régi 0.1.5-öt
-# indítaná — csendben, hibaüzenet nélkül. Ezért:
-#   (a) melegítjük az npx-cache-t 0.2.2-vel,
-#   (b) a feloldott utat beírjuk a tray-config.json `dshBin` mezőjébe,
-#   (c) ellenőrizzük, hogy a feloldott engine tényleg 0.2.2 — különben Fail.
-Write-Step "engine-feloldás a tálcához (npx-cache + tray-config dshBin)"
-& npx --yes "@deepseek-ai/dsh@$engineVersion" --version 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) {
-  Write-Host "  FIGYELEM: az npx-cache melegítés nem sikerült (exit $LASTEXITCODE)" -ForegroundColor Yellow
+# a `FindDshBin()`-nel egy npx-cache bin.js-t (src\DshTray.cs:642–661), illetve a
+# `state\tray-config.json` `dshBin` mezőjét. A fenti `npm install -g` önmagában
+# tehát NEM lépne életbe: a tálca továbbra is a régi engine-t indítaná — csendben.
+#
+# MÉRT HIBA (2026-12-08 13:06, első futtatás): az `npx --yes pkg@ver --version`
+# „melegítés” NEM hozott létre új npx-cache bejegyzést (a globális telepítést
+# futtatta), ezért a legfrissebb-mtime szerinti feloldás a régi 0.1.5-öt adta, és
+# a szkript helyesen megállt. Ezért a feloldás most VERZIÓ-TUDATOS:
+#   (a) jelöltek: globális npm root + az összes npx-cache bejegyzés,
+#   (b) választás: a célverziót adó jelölt (a legfrissebb mtime-mal) — ha ilyen
+#       nincs, Fail (nem esünk vissza csendben régi engine-re),
+#   (c) a győztest beírjuk a tray-config.json `dshBin` mezőjébe (BOM nélkül).
+Write-Step "engine-feloldás a tálcához (verzió-tudatos: globális + npx-cache)"
+
+$candidates = New-Object System.Collections.ArrayList
+function Add-Candidate([string]$binPath, [string]$origin) {
+  if (-not $binPath) { return }
+  if (-not (Test-Path -LiteralPath $binPath)) { return }
+  $pkgDir = Split-Path (Split-Path $binPath -Parent) -Parent
+  $pkgJson = Join-Path $pkgDir 'package.json'
+  $ver = '?'
+  if (Test-Path -LiteralPath $pkgJson) {
+    try { $ver = (Get-Content -LiteralPath $pkgJson -Raw | ConvertFrom-Json).version } catch { $ver = '?' }
+  }
+  [void]$candidates.Add([pscustomobject]@{
+      Path = $binPath
+      Version = $ver
+      Origin = $origin
+      Stamp = (Get-Item -LiteralPath $binPath).LastWriteTimeUtc
+    })
 }
 
-$best = ''
-$bestStamp = [datetime]::MinValue
+$globalRoot = ''
+try { $globalRoot = ((& npm root -g 2>$null | Out-String).Trim()) } catch { }
+if ($globalRoot) { Add-Candidate (Join-Path $globalRoot '@deepseek-ai\dsh\lib\bin.js') 'globális' }
+
 $npxCache = Join-Path $env:LOCALAPPDATA 'npm-cache\_npx'
 if (Test-Path -LiteralPath $npxCache) {
   foreach ($dir in Get-ChildItem -LiteralPath $npxCache -Directory) {
-    $candidate = Join-Path $dir.FullName 'node_modules\@deepseek-ai\dsh\lib\bin.js'
-    if (-not (Test-Path -LiteralPath $candidate)) { continue }
-    $stampUtc = (Get-Item -LiteralPath $candidate).LastWriteTimeUtc
-    if ($stampUtc -gt $bestStamp) { $bestStamp = $stampUtc; $best = $candidate }
+    Add-Candidate (Join-Path $dir.FullName 'node_modules\@deepseek-ai\dsh\lib\bin.js') ('npx-cache/' + $dir.Name)
   }
 }
-if (-not $best) {
-  $globalRoot = (& npm root -g 2>$null | Out-String).Trim()
-  if ($globalRoot) {
-    $candidate = Join-Path $globalRoot '@deepseek-ai\dsh\lib\bin.js'
-    if (Test-Path -LiteralPath $candidate) { $best = $candidate }
-  }
-}
-if (-not $best) { Fail "nem található dsh bin.js (sem npx-cache, sem globális npm)" }
+if ($candidates.Count -eq 0) { Fail 'nem található dsh bin.js (sem npx-cache, sem globális npm)' }
 
-$pkgDir = Split-Path (Split-Path $best -Parent) -Parent
-$resolvedVersion = '?'
-if (Test-Path -LiteralPath (Join-Path $pkgDir 'package.json')) {
-  $resolvedVersion = (Get-Content -LiteralPath (Join-Path $pkgDir 'package.json') -Raw | ConvertFrom-Json).version
+Write-Host '  jelöltek:'
+foreach ($c in $candidates) {
+  Write-Host ('    {0,-12} {1,-22} {2}  {3}' -f $c.Version, $c.Origin, $c.Stamp.ToString('yyyy-MM-dd HH:mm'), $c.Path)
 }
-Write-Host "  feloldott engine: $resolvedVersion"
+
+$matching = @($candidates | Where-Object { $_.Version -match '^0\.2\.2' } | Sort-Object Stamp -Descending)
+if ($matching.Count -gt 0) {
+  $best = $matching[0].Path
+  $resolvedVersion = $matching[0].Version
+  $origin = $matching[0].Origin
+} else {
+  $newest = @($candidates | Sort-Object Stamp -Descending)[0]
+  Fail ("egyik jelölt sem $engineVersion (legfrissebb: $($newest.Version) — $($newest.Origin)). " +
+    "A tálca ezt indítaná, ezért megállok. Telepítés: npm install -g @deepseek-ai/dsh@$engineVersion")
+}
+Write-Host "  feloldott engine: $resolvedVersion ($origin)"
 Write-Host "  feloldott bin.js: $best"
-if ($resolvedVersion -notmatch '^0\.2\.2') {
-  Fail "a feloldott engine $resolvedVersion (nem 0.2.2) — a tálca ezt indítaná, ezért megállok"
-}
 
 # A tálca a saját állapotkönyvtárába írja a tray-config.json-t (Windows-on a repó state\ mappája).
 $trayCfg = Join-Path (Join-Path $Repo 'state') 'tray-config.json'
@@ -147,6 +165,29 @@ if (Test-Path -LiteralPath $trayCfg) {
   Write-Host "  tray-config.json dshBin <- $best"
 } else {
   Write-Host "  FIGYELEM: nincs $trayCfg — az npx-cache sorrend dönt (a tálca a legfrissebbet indítja)." -ForegroundColor Yellow
+}
+
+# --- 2c) a helyi attachments/storages pótlása a store-ba -------------------
+# A junction csere után a `~\.dsh\attachments` és `storages` MÁR a store-t mutatja,
+# ezért ami a `prepare` óta helyben keletkezett (pl. új csatolmány-kép), az csak
+# akkor marad látható, ha előbb átmásoljuk. MÉRT ESET (2026-12-08): 2 új
+# csatolmány-fájl hiányzott a store-ból a beszúrás előtt. A robocopy csak
+# MÁSOL (nincs /MIR, nincs törlés), ezért ismételhető és veszteségmentes.
+Write-Step "helyi attachments/storages pótlása a közös store-ba (csak másolás)"
+foreach ($name in @('attachments', 'storages')) {
+  $src = Join-Path $DshHome $name
+  $dst = Join-Path $shared $name
+  if (-not (Test-Path -LiteralPath $src)) { continue }
+  if (-not (Test-Path -LiteralPath $dst)) { New-Item -ItemType Directory -Path $dst -Force | Out-Null }
+  if ((Get-Item -LiteralPath $src -Force).LinkType -eq 'Junction') {
+    Write-Host "  ${name}: már junction a store-ra — nincs mit pótolni"
+    continue
+  }
+  robocopy $src $dst /E /XC /XN /XO /NFL /NDL /NJH /NJS /NP | Out-Null
+  $code = $LASTEXITCODE
+  if ($code -ge 8) { Fail "a robocopy hibás ($name, exit $code)" }
+  $count = (Get-ChildItem -LiteralPath $dst -Recurse -File -ErrorAction SilentlyContinue | Measure-Object).Count
+  Write-Host "  ${name}: egyesítve a store-ba (most $count fájl a store-ban)"
 }
 
 # --- 3) junctionök a közös store-ra --------------------------------------

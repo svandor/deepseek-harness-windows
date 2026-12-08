@@ -141,6 +141,10 @@ try {
   # --- 3) leállítás sorrendben --------------------------------------
   foreach ($kind in @('tálca', 'ablak', 'harness', 'proxy', 'robot')) {
     foreach ($t in @($targets | Where-Object { $_.Kind -eq $kind })) {
+      if (-not (Get-Process -Id $t.Id -ErrorAction SilentlyContinue)) {
+        Log "  már nem él: $($t.Kind) PID $($t.Id)"
+        continue
+      }
       Log "leállítás: $($t.Kind) -> PID $($t.Id) ($($t.Proc))"
       try { Stop-Process -Id $t.Id -Force -ErrorAction Stop }
       catch { Log "  (nem sikerült: $($_.Exception.Message))" }
