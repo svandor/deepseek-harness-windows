@@ -89,6 +89,66 @@ if ($version -notmatch '0\.2\.2') {
   Write-Host "  FIGYELEM: a dsh --version nem 0.2.2-t mutat; ellenőrizd a PATH-ot." -ForegroundColor Yellow
 }
 
+# --- 2b) engine-feloldás a NATÍV TÁLCÁHOZ --------------------------------
+# MÉRT CSAPDA (2026-12-08): a tálca NEM a globális npm-telepítést indítja, hanem
+# a `FindDshBin()`-nel a LEGFRISSEBB npx-cache bin.js-t (src\DshTray.cs:642–661),
+# illetve a `state\tray-config.json` `dshBin` mezőjét. A fenti `npm install -g`
+# önmagában tehát NEM lépne életbe: a tálca továbbra is a régi 0.1.5-öt
+# indítaná — csendben, hibaüzenet nélkül. Ezért:
+#   (a) melegítjük az npx-cache-t 0.2.2-vel,
+#   (b) a feloldott utat beírjuk a tray-config.json `dshBin` mezőjébe,
+#   (c) ellenőrizzük, hogy a feloldott engine tényleg 0.2.2 — különben Fail.
+Write-Step "engine-feloldás a tálcához (npx-cache + tray-config dshBin)"
+& npx --yes "@deepseek-ai/dsh@$engineVersion" --version 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "  FIGYELEM: az npx-cache melegítés nem sikerült (exit $LASTEXITCODE)" -ForegroundColor Yellow
+}
+
+$best = ''
+$bestStamp = [datetime]::MinValue
+$npxCache = Join-Path $env:LOCALAPPDATA 'npm-cache\_npx'
+if (Test-Path -LiteralPath $npxCache) {
+  foreach ($dir in Get-ChildItem -LiteralPath $npxCache -Directory) {
+    $candidate = Join-Path $dir.FullName 'node_modules\@deepseek-ai\dsh\lib\bin.js'
+    if (-not (Test-Path -LiteralPath $candidate)) { continue }
+    $stampUtc = (Get-Item -LiteralPath $candidate).LastWriteTimeUtc
+    if ($stampUtc -gt $bestStamp) { $bestStamp = $stampUtc; $best = $candidate }
+  }
+}
+if (-not $best) {
+  $globalRoot = (& npm root -g 2>$null | Out-String).Trim()
+  if ($globalRoot) {
+    $candidate = Join-Path $globalRoot '@deepseek-ai\dsh\lib\bin.js'
+    if (Test-Path -LiteralPath $candidate) { $best = $candidate }
+  }
+}
+if (-not $best) { Fail "nem található dsh bin.js (sem npx-cache, sem globális npm)" }
+
+$pkgDir = Split-Path (Split-Path $best -Parent) -Parent
+$resolvedVersion = '?'
+if (Test-Path -LiteralPath (Join-Path $pkgDir 'package.json')) {
+  $resolvedVersion = (Get-Content -LiteralPath (Join-Path $pkgDir 'package.json') -Raw | ConvertFrom-Json).version
+}
+Write-Host "  feloldott engine: $resolvedVersion"
+Write-Host "  feloldott bin.js: $best"
+if ($resolvedVersion -notmatch '^0\.2\.2') {
+  Fail "a feloldott engine $resolvedVersion (nem 0.2.2) — a tálca ezt indítaná, ezért megállok"
+}
+
+# A tálca a saját állapotkönyvtárába írja a tray-config.json-t (Windows-on a repó state\ mappája).
+$trayCfg = Join-Path (Join-Path $Repo 'state') 'tray-config.json'
+if (Test-Path -LiteralPath $trayCfg) {
+  Copy-Item -LiteralPath $trayCfg -Destination "$trayCfg.bak-$stamp" -Force
+  $cfg = Get-Content -LiteralPath $trayCfg -Raw | ConvertFrom-Json
+  $cfg.dshBin = $best
+  $out = $cfg | ConvertTo-Json -Depth 5
+  # BOM nélkül: a tálca TinyJson olvasója nem vár BOM-ot.
+  [System.IO.File]::WriteAllText($trayCfg, $out, (New-Object System.Text.UTF8Encoding($false)))
+  Write-Host "  tray-config.json dshBin <- $best"
+} else {
+  Write-Host "  FIGYELEM: nincs $trayCfg — az npx-cache sorrend dönt (a tálca a legfrissebbet indítja)." -ForegroundColor Yellow
+}
+
 # --- 3) junctionök a közös store-ra --------------------------------------
 Write-Step "sessions/storages/attachments -> közös store"
 foreach ($name in @('sessions','storages','attachments')) {
@@ -98,7 +158,7 @@ foreach ($name in @('sessions','storages','attachments')) {
   $item = Get-Item -LiteralPath $local -Force -ErrorAction SilentlyContinue
   if ($item -and $item.LinkType -eq 'Junction') {
     if ($item.Target -ne $target) { Fail "$local már más helyre mutató junction: $($item.Target)" }
-    Write-Host "  $name: már junction"
+    Write-Host "  ${name}: már junction"
     continue
   }
   if (Test-Path -LiteralPath $local) {
@@ -107,7 +167,12 @@ foreach ($name in @('sessions','storages','attachments')) {
       New-Item -ItemType Directory -Path (Split-Path $saved) -Force | Out-Null
       Move-Item -LiteralPath $local -Destination $saved
     } else {
-      Remove-Item -LiteralPath $local -Recurse -Force
+      # A mentés már létezik (pl. kétszer futtattad): NEM töröljük a helyi
+      # könyvtárat, hanem félretesszük — a projekt lomtár-szabálya szerint
+      # (visszaállítható marad).
+      $aside = "$local.old-$stamp"
+      Move-Item -LiteralPath $local -Destination $aside
+      Write-Host "  FIGYELEM: $name félretéve (a mentés már létezett): $aside" -ForegroundColor Yellow
     }
   }
   New-Item -ItemType Junction -Path $local -Target $target | Out-Null

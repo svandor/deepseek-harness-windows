@@ -417,6 +417,47 @@ tömörítés után is meglegyenek.
 
 ## 4. Változásnapló
 
+- `2026-12-08` (Windows ↔ Linux szinkron: mérés, store-ellenőrzés, 0.2.2-előkészítés) —
+  **a felhasználó: „a munkameneteknek szinkronizálódnia kell a windows változattal … egyelőre
+  még csak mérd fel, utána cselekszünk”, majd „csináld a javasoltakat”.**
+  (1) **MÉRÉS (csak olvasás):** git HEAD `5f7f7e8`, origin `e42f6aa` → 1 nem pusholt commit +
+  19 commitolatlan fájl. A „nem volt git” feltevés **téves**: a repo előrelépett, csak nem
+  került fel a GitHubra. `.dsh-shared` = **2 822 MB / 9 498 fájl / 22 workspace / 1 621
+  session** (v3 = 1 611, v4 = 10). Windows `~/.dsh`: engine **0.1.5-rc.3**, nincs 0.2.2,
+  sessions/storages/attachments = **valódi könyvtár** (nem junction), `C:\mnt\fagylalt` nincs,
+  `settings.yaml.imported` nincs. Futásidő: harness 26232 (3080), proxy 10640 (4123),
+  robot 26512 (4180), tálca 24240, 2 ablak, 48 WebView2 gyermek; `runs.json` = `[]`.
+  (2) **HELYESBÍTÉS:** a Linux-sessionök **nem** „rossz slugon” vannak — a merge
+  **regiszter-szintű** (`linux\share-history.py:49–51`, `merge_workspaces`), és a `status`
+  szerint a `D:\Szerver\Deepseek Harness` workspace **91 sessionje** között ott van a 8 Linux
+  (v4) is; a fájlok szándékosan a `--mnt-fagylalt-…` slug alatt maradnak. Fájlmásolásra nincs
+  szükség.
+  (3) **ELVÉGEZVE:** a `5f7f7e8` + a maradék 19 fájl commitolva és pusholva (**`ae931fc`**),
+  a `tests/__pycache__` kizárva (a `.gitignore` már tartalmazta). Célzott mentés a migráció
+  előtt: `state\backups\dsh-shared-pre-0.2.2-20261208-115819\` (10 v4 session + workspace.json,
+  3,6 MB) — a v3-nak másodpéldánya van a `~/.dsh/sessions`-ban, ezért teljes store-mentés
+  nem kell. (Külső mentés a sandbox miatt nem megy: a munkaterületen kívüli írás elutasított.)
+  (4) **KÉT HIBA A 0.2.2-ÚTON, mindkettő javítva:**
+  (a) **A tálca nem a globális npm-telepítést indítja** — `FindDshBin()` az npx-cache
+  legfrissebb `bin.js`-ét választja (`src\DshTray.cs:642–661`), a `state\tray-config.json`
+  `dshBin` mezője üres volt, ezért az `upgrade-0.2.2.ps1` `npm install -g`-je **csendben
+  hatástalan** lett volna. Javítás: az upgrade npx-cache-t melegít, feloldja a legfrissebb
+  `bin.js`-t, beírja a `dshBin`-be (BOM nélkül), és ha a feloldott engine nem 0.2.2 → `Fail`.
+  (b) **Szintaktikai hiba a Linuxon írt upgrade-szkriptben**: `"  $name: már junction"`
+  (`$name:` = scope-minősítő) → a szkript **el sem indult** volna PowerShell 5.1-en. Javítva
+  `${name}`-re; a „mentés már létezik” ág pedig nem töröl (`Remove-Item`), hanem félretesz
+  (`.old-<időbélyeg>`).
+  (5) **ÚJ:** `windows\apply-0.2.2.ps1` (+ `apply-0.2.2.cmd`) — felügyelt sorrend: kapu
+  (`runs.json` = `[]`), ellenőrzött PID-ek + parancssor-ellenőrzés (§1.6), leállítás
+  (tálca → ablakok → harness → proxy → robot), upgrade, **finally: tálca újraindítás**,
+  napló `state\apply-0.2.2.log`, állapotjelző `state\apply-0.2.2.json`. **MÉRVE:**
+  `Parser.ParseFile` = 0 hiba; `-DryRun` helyesen sorolja fel a hat folyamatot
+  (24240 / 27228 / 29848 / 26232 / 10640 / 26512).
+  (6) **AMI HÁTRA (felhasználói lépés):** a tényleges futtatás — `windows\apply-0.2.2.cmd` —
+  leállítja a futó harnesst, tehát **ezt a munkamenetet is megszakítja** (§1.5), ezért nem
+  indítottam el a válasz megérkezése előtt. Utána ellenőrizni: `settings.yaml.imported`
+  megjelenik, a `sessions` junction a store-ra mutat, a `C:\mnt\fagylalt` létrejön, és a
+  felület a D-repo workspace-nél 91 sessiont listáz (a 8 Linux v4-gyel együtt).
 - `2026-12-08` (Linux + Windows közös workspace/session előzmény, devadmin Linux, panel-szinkron) —
   **a felhasználó: „a hiányzó funkciókat és függőségeket mérd fel és fejezd be; a teljes előzmény
   közös legyen; a panelek 1–6 ugyanazt a sessiont válasszák".**
