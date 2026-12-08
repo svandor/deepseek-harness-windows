@@ -171,7 +171,7 @@ test("a session-súgó beinjektálódik (jelölővel, hogy ne legyen felhasznál
   assert.equal(message.source.kind, "plugin");
   assert.equal(message.source.plugin, "dsh-sandbox-sentinel");
   assert.match(String(message.content[0].text), /NEM felhasználói üzenet/u);
-  assert.match(String(message.content[0].text), /GIT_SSH/u);
+  assert.match(String(message.content[0].text), /GIT_SSH|OpenSSH/u);
 });
 
 test("agent nélkül nem omlik össze a session-start", () => {

@@ -70,7 +70,59 @@ def repo_root() -> Path:
 REPO = repo_root()
 STATE_DIR = Path(os.environ.get("DSH_SHELL_STATE", Path.home() / ".local" / "state" / "dsh-linux")).expanduser()
 DATA_DIR = Path(os.environ.get("DSH_SHELL_DATA", Path.home() / ".local" / "share" / "dsh-shell")).expanduser()
+SHARED_DIR = REPO / ".dsh-shared"
+ALIAS_DIR = STATE_DIR / "aliases"
 CONFIG_PATH = DATA_DIR / "shell.json"
+
+
+def ensure_shared_aliases() -> int:
+    """A közös workspace-regiszter Windows-útjaihoz Linux symlinkek.
+
+    A DSH-t a path-alias könyvtárból (cwd) indítjuk, ezért a D:\\... alakú
+    workspace/session-cwd-ek Linuxon is feloldhatók. A ~/.local/state írható a
+    shell folyamatból (a prepare sandboxból nem feltétlenül).
+    """
+    ws_path = SHARED_DIR / "storages" / "workspace.json"
+    if not ws_path.is_file():
+        return 0
+    try:
+        data = json.loads(ws_path.read_text(encoding="utf-8"))
+        tables = data.get("tables", {}).get("workspaces", {}) or {}
+    except (OSError, ValueError) as error:
+        log(f"shared workspace olvasási hiba: {error}")
+        return 0
+    try:
+        ALIAS_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        log(f"alias könyvtár nem hozható létre: {error}")
+        return 0
+    count = 0
+    for workspace in tables.values():
+        path = str(workspace.get("path") or "")
+        target = None
+        if path.startswith("D:\\"):
+            target = "/mnt/fagylalt/" + path[3:].replace("\\", "/")
+        elif path.startswith("C:\\"):
+            target = "/run/media/svandor/Windows/" + path[3:].replace("\\", "/")
+        if target is None:
+            continue
+        link = ALIAS_DIR / path
+        try:
+            if link.is_symlink() or link.exists():
+                try:
+                    if Path(target).exists() and link.resolve() == Path(target).resolve():
+                        count += 1
+                        continue
+                except OSError:
+                    pass
+                link.unlink()
+            link.symlink_to(target, target_is_directory=True)
+            count += 1
+        except OSError as error:
+            log(f"alias hiba {path!r}: {error}")
+    if count:
+        log(f"shared path-alias: {count} symlink ({ALIAS_DIR})")
+    return count
 LAYOUT_DIR = DATA_DIR / "layouts"
 PROFILE_DIR = DATA_DIR / "profiles"
 HARNESS_LOG = STATE_DIR / "harness.log"
@@ -89,6 +141,12 @@ DEFAULT_CONFIG = {
     "desktop": 1,
     "maximized": True,
     "minimized": False,
+    "sync_sessions": True,
+    "robot": False,
+    "robotUrl": "http://127.0.0.1:4180/",
+    "last_session": "",
+    "last_group": "",
+    "last_title": "",
 }
 
 LOADING_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
@@ -98,6 +156,63 @@ font:14px system-ui,sans-serif;display:flex;align-items:center;justify-content:c
 small{color:#8b8b93;display:block;margin-top:10px}
 </style></head><body><div class="box"><div class="dot">DeepSeek Harness</div>
 <small>a motor indul…</small></div></body></html>"""
+
+# A DSH 0.2.2 session-sora: data-row-key="session:<id>", aria-selected. A csoport
+# data-row-key="workspace:<id>" (a csoport fejlécén). A panelek session-választását
+# ezen a DOM-on keresztül szinkronizáljuk (a UI-nak nincs publikus "open session" API-ja).
+SESSION_SELECT_JS = """(() => {
+  let row = document.querySelector('[data-row-key^="session:"][aria-selected="true"]');
+  if (!row) row = document.querySelector('[data-row-key^="session:"][class*="selected"]');
+  if (!row) return null;
+  const key = row.getAttribute('data-row-key') || '';
+  if (!key.startsWith('session:')) return null;
+  const group = row.closest('[data-row-key^="workspace:"]');
+  const titleNode = row.querySelector('[class*="title"]');
+  const title = ((titleNode && titleNode.textContent) || row.textContent || '')
+    .trim().replace(/\\s+/gu, ' ').slice(0, 120);
+  return JSON.stringify({ key, group: group ? group.getAttribute('data-row-key') : '', title });
+})()"""
+
+SESSION_OPEN_JS = """(() => {
+  const key = __KEY__;
+  const group = __GROUP__;
+  const title = __TITLE__;
+  const row = document.querySelector('[data-row-key="' + CSS.escape(key) + '"]');
+  if (row) {
+    row.scrollIntoView({ block: 'nearest' });
+    row.click();
+    return 'clicked';
+  }
+  if (group) {
+    const g = document.querySelector('[data-row-key="' + CSS.escape(group) + '"]');
+    const t = g && (g.getAttribute('aria-expanded') === 'false'
+      ? g
+      : g.querySelector('[aria-expanded="false"]'));
+    if (t) { t.click(); return 'expanded'; }
+  }
+  const collapsed = [...document.querySelectorAll('[data-row-key^="workspace:"][aria-expanded="false"]')];
+  if (collapsed.length > 0) {
+    for (const groupRow of collapsed) groupRow.click();
+    return 'expanded-all';
+  }
+  // Ha a session sora nem renderelődik (pl. összecsukott/üres csoport), a
+  // beépített kereséssel nyitjuk meg a címe alapján.
+  if (title) {
+    const searchButton = [...document.querySelectorAll('button[aria-expanded="false"]')].find((b) =>
+      /keres|search/iu.test((b.getAttribute('aria-label') || '') + ' ' + (b.title || '')));
+    if (searchButton) { searchButton.click(); return 'search-open'; }
+    const input = [...document.querySelectorAll('input')].find((i) =>
+      /keres|search/iu.test((i.placeholder || '') + ' ' + (i.getAttribute('aria-label') || '')));
+    if (input) {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, title);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+      return 'search-set';
+    }
+  }
+  return 'not-found';
+})()"""
 
 
 # ── naplózás ────────────────────────────────────────────────────────────────
@@ -235,15 +350,21 @@ class HarnessSupervisor(QObject):
             self.failed.emit("nincs `dsh` a PATH-on — telepítsd: npm i -g @deepseek-ai/dsh")
             return
         self.port = self._choose_port()
+        aliases = ensure_shared_aliases()
+        alias_repo = ALIAS_DIR / "D:\\Szerver\\Deepseek Harness"
+        use_alias = aliases > 0 and alias_repo.exists()
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert("DSH_PROFILE", str(self.shell.config.get("profile", "dsh")))
         environment.insert("DSH_STATE_DIR", str(STATE_DIR))
         environment.insert("NODE_OPTIONS", "--max-old-space-size=8192")
-        environment.insert("DSH_WORKSPACE", str(REPO))
+        environment.insert(
+            "DSH_WORKSPACE",
+            "D:\\Szerver\\Deepseek Harness" if use_alias else str(REPO),
+        )
         if self.shell.dsh_home:
             environment.insert("DSH_HOME", self.shell.dsh_home)
         self.proc.setProcessEnvironment(environment)
-        self.proc.setWorkingDirectory(str(REPO))
+        self.proc.setWorkingDirectory(str(ALIAS_DIR if use_alias else REPO))
         self.buffer = ""
         self._started_at = time.time()
         self._open_harness_log()
@@ -391,7 +512,12 @@ class PanePage(QWebEnginePage):
 
 
 class PaneWindow(QMainWindow):
-    """Egy munkaasztal: 3 egymás melletti, teljesen független DSH-kliens."""
+    """Egy munkaasztal: 3 egymás melletti DSH-kliens.
+
+    A 6 panel egyetlen közös QWebEngineProfile-t használ (közös süti és
+    localStorage), ezért ugyanazt a workspace-/session-listát látják; a
+    kiválasztott sessiont a shell a session-sor DOM-ján keresztül szinkronizálja.
+    """
 
     def __init__(self, shell: "Shell", desktop: int) -> None:
         super().__init__()
@@ -431,16 +557,12 @@ class PaneWindow(QMainWindow):
         self._apply_layout()
 
     # -- profilok -----------------------------------------------------------
-    def _make_profile(self, index: int) -> QWebEngineProfile:
-        storage = PROFILE_DIR / f"desktop{self.desktop}-pane{index + 1}"
-        storage.mkdir(parents=True, exist_ok=True)
-        (storage / "cache").mkdir(parents=True, exist_ok=True)
-        profile = QWebEngineProfile(f"dsh-d{self.desktop}p{index + 1}", self)
-        profile.setPersistentStoragePath(str(storage))
-        profile.setCachePath(str(storage / "cache"))
-        profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
-        self.profiles.append(profile)
-        return profile
+    def _make_profile(self, index: int) -> QWebEngineProfile:  # noqa: ARG002
+        # Egyetlen közös profil: a panelek ugyanazt a sütit/localStorage-ot
+        # használják, ezért ugyanaz a workspace/session-lista. A kiválasztott
+        # sessiont a Shell session-szinkronja tartja egyben.
+        self.profiles.append(self.shell.shared_profile)
+        return self.shell.shared_profile
 
     # -- token --------------------------------------------------------------
     def load_token(self, url: str) -> None:
@@ -504,6 +626,45 @@ class PaneWindow(QMainWindow):
         log(f"desktop {self.desktop}: ablak elrejtve")
 
 
+# ── robot panel (a Windows-os „4. felület”) ───────────────────────────────
+class RobotWindow(QMainWindow):
+    """Külön ablak a 4180-as robot panelnek (a Windows tray 4. felülete)."""
+
+    def __init__(self, shell: "Shell") -> None:
+        super().__init__()
+        self.shell = shell
+        self.force_close = False
+        self.setWindowTitle(f"{APP_NAME} — Robot")
+        self.setWindowIcon(shell.icon)
+        self.setMinimumSize(480, 360)
+        storage = DATA_DIR / "robot-profile"
+        storage.mkdir(parents=True, exist_ok=True)
+        (storage / "cache").mkdir(parents=True, exist_ok=True)
+        self.profile = QWebEngineProfile("dsh-robot", self)
+        self.profile.setPersistentStoragePath(str(storage))
+        self.profile.setCachePath(str(storage / "cache"))
+        self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+        self.view = QWebEngineView(self)
+        self.view.setPage(PanePage(self.profile, self.view, log))
+        self.view.page().setBackgroundColor(QColor("#151517"))
+        self.view.load(QUrl(str(shell.config.get("robotUrl", "http://127.0.0.1:4180/"))))
+        self.setCentralWidget(self.view)
+        self.resize(1200, 800)
+
+    def show_window(self) -> None:
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if self.force_close:
+            event.accept()
+            return
+        event.ignore()
+        self.hide()
+        log("robot panel: ablak elrejtve")
+
+
 # ── a shell ────────────────────────────────────────────────────────────────
 class Shell(QObject):
     def __init__(self, app: QApplication, args: argparse.Namespace) -> None:
@@ -531,6 +692,33 @@ class Shell(QObject):
         except OSError:
             self._restart_seen = 0.0
         self.supervisor = HarnessSupervisor(self)
+        self._ensure_shared_store()
+        # Egyetlen közös böngészőprofil a 6 panelhez: azonos süti/localStorage,
+        # ezért azonos workspace-/session-lista. A session-választást a
+        # session-szinkron tartja egyben (DOM-szinten, mert nincs publikus API).
+        profile_dir = DATA_DIR / "profile"
+        profile_dir.mkdir(parents=True, exist_ok=True)
+        (profile_dir / "cache").mkdir(parents=True, exist_ok=True)
+        self.shared_profile = QWebEngineProfile("dsh-shared", self.app)
+        self.shared_profile.setPersistentStoragePath(str(profile_dir))
+        self.shared_profile.setCachePath(str(profile_dir / "cache"))
+        self.shared_profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+        self._sync_busy = False
+        self._sync_results: dict = {}
+        self._sync_waiting: set = set()
+        self._sync_guard_until = 0.0
+        self._sync_active: QWebEngineView | None = None
+        self._master_key = str(self.config.get("last_session") or "")
+        self._master_group = str(self.config.get("last_group") or "")
+        self._master_title = str(self.config.get("last_title") or "")
+        self._sync_retry: set[tuple[int, str]] = set()
+        self._sync_failed: dict[tuple[int, str], float] = {}
+        # Egy panel + session páronként hányszor próbáltuk már megnyitni.
+        # Ha a DOM-klikk után sem vált a kijelölés (más workspace, törölt
+        # session), a végtelen keresőhurok helyett feladjuk (lásd
+        # _open_session_in), különben 1,2 s-onként újranyitja a keresőt.
+        self._sync_attempts: dict[tuple[int, str], int] = {}
+        self.robot_window: RobotWindow | None = None
         self._make_windows()
         self._make_tray()
         self.supervisor.url_changed.connect(self._on_url)
@@ -543,6 +731,11 @@ class Shell(QObject):
         self._heartbeat_timer = QTimer(self)
         self._heartbeat_timer.timeout.connect(self._heartbeat)
         self._heartbeat_timer.start(10_000)
+        self._session_timer = QTimer(self)
+        self._session_timer.timeout.connect(self._poll_session_sync)
+        if self.config.get("sync_sessions", True):
+            self._session_timer.start(1200)
+        self.app.focusChanged.connect(self._focus_changed)
         self._restart_timer = QTimer(self)
         self._restart_timer.timeout.connect(self._watch_restart_request)
         self._restart_timer.start(1_000)
@@ -555,6 +748,30 @@ class Shell(QObject):
             QTimer.singleShot(args.smoke * 1000, self._smoke_dismiss)
 
     # -- ablakok ------------------------------------------------------------
+    def _ensure_shared_store(self) -> None:
+        """A közös store aktiválása a shell indulásakor (ha még nincs symlink).
+
+        A share-history.py activate csak akkor cserél, ha nincs más, ugyanazt a
+        DSH_HOME-ot használó harness; így a futó sessionök nem szakadnak meg.
+        """
+        if not (SHARED_DIR / "storages" / "workspace.json").is_file():
+            return
+        home = Path(self.dsh_home).expanduser() if self.dsh_home else (Path.home() / ".dsh")
+        if (home / "sessions").is_symlink():
+            return
+        script = REPO / "linux" / "share-history.py"
+        if not script.is_file():
+            return
+        try:
+            result = subprocess.run(
+                [sys.executable, str(script), "activate", "--dsh-home", str(home)],
+                capture_output=True, text=True, timeout=300,
+            )
+            tail = (result.stdout or "").strip().splitlines()[-3:]
+            log(f"shared store aktiválás: exit={result.returncode} {' | '.join(tail)} {(result.stderr or '').strip()[-200:]}")
+        except (OSError, subprocess.SubprocessError) as error:
+            log(f"shared store aktiválás kihagyva: {error}")
+
     def _make_windows(self) -> None:
         for desktop in (1, 2):
             window = PaneWindow(self, desktop)
@@ -594,6 +811,206 @@ class Shell(QObject):
 
     def show_active(self) -> None:
         self.apply_desktop(self.config.get("desktop", 1), show=True)
+
+    # -- session-szinkron (1–6 panel ugyanazt a sessiont válassza) -----------
+    def _all_views(self):
+        for window in self.windows.values():
+            yield from window.views
+
+    def _focus_changed(self, _old, new) -> None:  # noqa: ANN001
+        node = new
+        views = set(self._all_views())
+        while node is not None:
+            if isinstance(node, QWebEngineView) and node in views:
+                self._sync_active = node
+                return
+            node = node.parent()
+
+    def _poll_session_sync(self) -> None:
+        if not self.config.get("sync_sessions", True):
+            return
+        if self._sync_busy or time.monotonic() < self._sync_guard_until:
+            return
+        views = [view for view in self._all_views() if view.page() is not None and view.isVisible()]
+        if not views:
+            return
+        self._sync_busy = True
+        self._sync_results = {}
+        self._sync_waiting = set(views)
+        for view in views:
+            try:
+                view.page().runJavaScript(
+                    SESSION_SELECT_JS,
+                    lambda result, v=view: self._session_result(v, result),
+                )
+            except RuntimeError:
+                self._sync_waiting.discard(view)
+        if not self._sync_waiting:
+            self._finish_session_sync()
+        else:
+            # A lassú/beragadt panel ne tartsa örökre foglaltan a szinkront.
+            QTimer.singleShot(4000, self._finish_session_sync)
+
+    def _session_result(self, view, result) -> None:
+        if not self._sync_busy:
+            return
+        # A QtWebEngine híd nem feltétlenül ad át JS-objektumot; a
+        # SESSION_SELECT_JS ezért JSON-stringet ad vissza.
+        if isinstance(result, str):
+            text = result.strip()
+            if text.startswith("{"):
+                try:
+                    result = json.loads(text)
+                except ValueError:
+                    result = None
+            else:
+                result = None
+        entry = None
+        if isinstance(result, dict):
+            key = str(result.get("key") or "")
+            if key.startswith("session:"):
+                entry = {
+                    "key": key,
+                    "group": str(result.get("group") or ""),
+                    "title": str(result.get("title") or ""),
+                }
+        self._sync_results[view] = entry
+        self._sync_waiting.discard(view)
+        if not self._sync_waiting:
+            self._finish_session_sync()
+
+    def _finish_session_sync(self) -> None:
+        if not self._sync_busy:
+            return
+        self._sync_busy = False
+        results = dict(self._sync_results)
+        active = self._sync_active
+        master_key = self._master_key
+        master_group = self._master_group
+        master_title = self._master_title
+        if active in results and results[active] is not None:
+            master_key = results[active]["key"]
+            master_group = results[active]["group"]
+            master_title = results[active].get("title") or master_title
+        elif not master_key.startswith("session:"):
+            for entry in results.values():
+                if entry is not None:
+                    master_key = entry["key"]
+                    master_group = entry["group"]
+                    master_title = entry.get("title") or ""
+                    break
+        if not master_key.startswith("session:"):
+            return
+        if (master_key != self._master_key or master_group != self._master_group
+                or master_title != self._master_title):
+            self._master_key = master_key
+            self._master_group = master_group
+            self._master_title = master_title
+            self.config["last_session"] = master_key
+            self.config["last_group"] = master_group
+            self.config["last_title"] = master_title
+            write_json(CONFIG_PATH, self.config)
+            log(f"session-sync master {master_key}")
+        targets = [
+            view for view, entry in results.items()
+            if entry is None or entry["key"] != master_key
+        ]
+        if targets:
+            self._sync_guard_until = time.monotonic() + 2.0
+            for view in targets:
+                self._open_session_in(view, master_key, master_group, master_title)
+
+    def _open_session_in(self, view, key: str, group: str, title: str = "") -> None:
+        # Ha ebben a panelben már nem találtuk a sessiont, ne írjuk felül
+        # másodpercenként a keresőmezőt: 30 s szünet.
+        if time.monotonic() < self._sync_failed.get((id(view), key), 0.0):
+            return
+        marker = (id(view), key)
+        attempts = self._sync_attempts.get(marker, 0)
+        if attempts >= 3:
+            # A kereső eredményére kattintottunk, de a kijelölés nem váltott
+            # (más workspace, törölt session, vagy a kereső nem azt a sort
+            # kattintja). Ilyenkor 10 percig nem próbáljuk újra — enélkül a
+            # panel 1,2 s-onként megnyitja a keresőt (mért hurok).
+            self._sync_failed[marker] = time.monotonic() + 600.0
+            log(f"session-sync: feladva ebben a panelben ({key}, {attempts} próba): {view}")
+            return
+        self._sync_attempts[marker] = attempts + 1
+        script = (
+            SESSION_OPEN_JS.replace("__KEY__", json.dumps(key))
+            .replace("__GROUP__", json.dumps(group or ""))
+            .replace("__TITLE__", json.dumps(title or ""))
+        )
+        try:
+            view.page().runJavaScript(
+                script,
+                lambda result, v=view: self._propagation_result(result, v, key, group, title),
+            )
+        except RuntimeError:
+            pass
+
+    def _propagation_result(self, result, view, key: str, group: str, title: str = "") -> None:
+        log(f"session-sync: {key} -> {result}")
+        if result in ("expanded", "expanded-all"):
+            marker = (id(view), key)
+            if marker not in self._sync_retry:
+                self._sync_retry.add(marker)
+                QTimer.singleShot(900, lambda: self._open_session_in(view, key, group, title))
+        elif result == "search-open":
+            QTimer.singleShot(700, lambda: self._open_session_in(view, key, group, title))
+        elif result == "search-set":
+            QTimer.singleShot(1200, lambda: self._click_search_result(view, key, title))
+        elif result == "not-found":
+            self._sync_failed[(id(view), key)] = time.monotonic() + 30.0
+            log(f"session-sync: a sor nem található ebben a panelben: {view}")
+
+    def _click_search_result(self, view, key: str, title: str) -> None:
+        script = """(() => {
+  const rows = [...document.querySelectorAll('[role="treeitem"]')]
+    .filter((row) => /searchResultRow/.test(row.className || ''));
+  const row = rows[0];
+  if (!row) return 'no-result';
+  row.click();
+  return 'result-clicked';
+})()"""
+        try:
+            view.page().runJavaScript(
+                script,
+                lambda result, v=view: self._search_result_done(result, v, key, title),
+            )
+        except RuntimeError:
+            pass
+
+    def _search_result_done(self, result, view, key: str, title: str) -> None:
+        log(f"session-sync: search {key} -> {result}")
+        if result == "no-result":
+            self._sync_failed[(id(view), key)] = time.monotonic() + 30.0
+            marker = (id(view), key, "search")
+            if marker not in self._sync_retry:
+                self._sync_retry.add(marker)
+                QTimer.singleShot(1500, lambda: self._click_search_result(view, key, title))
+
+    def _toggle_sync(self, checked: bool) -> None:
+        self.config["sync_sessions"] = bool(checked)
+        if checked:
+            self._session_timer.start(1200)
+            self._poll_session_sync()
+        else:
+            self._session_timer.stop()
+        write_json(CONFIG_PATH, self.config)
+        log(f"session-sync: {'be' if checked else 'ki'}")
+
+    # -- robot panel ---------------------------------------------------------
+    def _toggle_robot(self, checked: bool) -> None:
+        self.config["robot"] = bool(checked)
+        if checked:
+            if self.robot_window is None:
+                self.robot_window = RobotWindow(self)
+            self.robot_window.show_window()
+        elif self.robot_window is not None:
+            self.robot_window.hide()
+        write_json(CONFIG_PATH, self.config)
+        log(f"robot panel: {'be' if checked else 'ki'}")
 
     # -- tálca --------------------------------------------------------------
     def _make_tray(self) -> None:
@@ -637,6 +1054,18 @@ class Shell(QObject):
             split_group.addAction(item)
             split_menu.addAction(item)
 
+        robot_action = QAction("Robot panel", self.menu)
+        robot_action.setCheckable(True)
+        robot_action.setChecked(bool(self.config.get("robot", False)))
+        robot_action.triggered.connect(self._toggle_robot)
+        self.menu.addAction(robot_action)
+
+        sync_action = QAction("Session-szinkron (1–6)", self.menu)
+        sync_action.setCheckable(True)
+        sync_action.setChecked(bool(self.config.get("sync_sessions", True)))
+        sync_action.triggered.connect(self._toggle_sync)
+        self.menu.addAction(sync_action)
+
         self.menu.addSeparator()
         reload_action = self.menu.addAction("Ablak újratöltése")
         reload_action.triggered.connect(self._reload_windows)
@@ -667,11 +1096,35 @@ class Shell(QObject):
     def _on_url(self, url: str) -> None:
         self.token_url = url
         log(f"token URL beállítva (port={self._port_of(url)})")
+        # A tokenes URL egyszeri belépő: csak az első panel tölti be, a többi
+        # a közös profilban beállított süti után a plain URL-t kapja. Így a
+        # második asztal paneljei is bejelentkezve indulnak.
+        plain = url.split("?", 1)[0]
+        first = self.windows[1].views[0]
         for window in self.windows.values():
-            window.load_token(url)
+            window.token_url = url
+            for view in window.views:
+                if view is first:
+                    view.setUrl(QUrl(url))
+                else:
+                    QTimer.singleShot(3500, lambda v=view: v.setUrl(QUrl(plain)))
         # Login után is jelenjen meg a 2×3 ablak (a Bezárás csak elrejti); a
         # tálcán a "Kilépés" állítja le a motort.
         self.apply_desktop(self.config.get("desktop", 1), show=True)
+        # A legutóbb kiválasztott sessiont minden panelben nyissuk meg.
+        QTimer.singleShot(5000, self._restore_selection)
+
+    def _restore_selection(self) -> None:
+        key = str(self.config.get("last_session") or "")
+        if not key.startswith("session:"):
+            return
+        group = str(self.config.get("last_group") or "")
+        title = str(self.config.get("last_title") or "")
+        views = [view for view in self._all_views() if view.isVisible()]
+        self._sync_guard_until = time.monotonic() + 6.0
+        for view in views:
+            self._open_session_in(view, key, group, title)
+        log(f"session-restore: {key} ({len(views)} panel)")
 
     @staticmethod
     def _port_of(url: str) -> str:
@@ -757,6 +1210,9 @@ class Shell(QObject):
         finally:
             if self.tray is not None:
                 self.tray.hide()
+            if self.robot_window is not None:
+                self.robot_window.force_close = True
+                self.robot_window.close()
             for window in self.windows.values():
                 window.force_close = True
                 window.close()
@@ -767,7 +1223,7 @@ class Shell(QObject):
         """Csak a füstteszthez: a Preview Notice eltüntetése és nagyobb ablak."""
         for window in self.windows.values():
             window.showNormal()
-            window.resize(1800, 1000)
+            window.resize(6000, 1000)
             window.show()
             for view in window.views:
                 view.page().runJavaScript(
@@ -775,7 +1231,40 @@ class Shell(QObject):
                     ".find((x) => /^(Continue|Folytatás)$/i.test((x.textContent || '').trim()));"
                     " if (b) b.click(); })();"
                 )
-        QTimer.singleShot(2500, self._smoke_capture)
+        # Füstteszt: ha nincs session, nyissunk egyet az első workspace pluszával,
+        # majd válasszuk ki az első session-sort — így a szinkron mérhető.
+        first = self.windows[1].views[0]
+        try:
+            first.page().runJavaScript(
+                "(() => {"
+                " const row = document.querySelector('[data-row-key^=\"session:\"]');"
+                " if (row) { row.click(); return row.getAttribute('data-row-key'); }"
+                " const plus = [...document.querySelectorAll('button')].find((b) => {"
+                "   const a = (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '');"
+                "   return /munkamenet|session|beszélgetés/i.test(a) && b.closest('[data-row-key^=\"workspace:\"]');"
+                " });"
+                " if (plus) { plus.click(); return 'plus'; }"
+                " return 'no-row';"
+                "})()",
+                lambda result: log(f"smoke: first session click={result}"),
+            )
+        except RuntimeError:
+            pass
+        QTimer.singleShot(1600, self._smoke_select_first_session)
+
+    def _smoke_select_first_session(self) -> None:
+        first = self.windows[1].views[0]
+        try:
+            first.page().runJavaScript(
+                "(() => { const row = document.querySelector('[data-row-key^=\"session:\"]');"
+                " if (!row) return 'no-row'; row.click();"
+                " return JSON.stringify({ key: row.getAttribute('data-row-key'),"
+                " aria: row.getAttribute('aria-selected'), cls: row.className }); })()",
+                lambda result: log(f"smoke: second session click={result}"),
+            )
+        except RuntimeError:
+            pass
+        QTimer.singleShot(4500, self._smoke_capture)
 
     def _smoke_capture(self) -> None:
         ok = False

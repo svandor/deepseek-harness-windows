@@ -2,7 +2,8 @@
  * HOST oldal: FTP deploy végpontok a DSH web-szerverén.
  *
  * Minden művelet a host folyamatában fut (nincs gyerekfolyamat, nincs
- * konzolablak — AGENTS §1), a titkok (FTP-jelszó) csak itt, DPAPI-val tárolva
+ * konzolablak — AGENTS §1), a titkok (FTP-jelszó) csak itt, Windowson DPAPI-val,
+ * Linuxon AES-256-GCM-mel (helyi kulcs, mode 600) tárolva
  * élnek, a böngésző csak állapotot és számokat lát.
  *
  * Végpontok:

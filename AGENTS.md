@@ -417,6 +417,40 @@ tömörítés után is meglegyenek.
 
 ## 4. Változásnapló
 
+- `2026-12-08` (Linux + Windows közös workspace/session előzmény, devadmin Linux, panel-szinkron) —
+  **a felhasználó: „a hiányzó funkciókat és függőségeket mérd fel és fejezd be; a teljes előzmény
+  közös legyen; a panelek 1–6 ugyanazt a sessiont válasszák".**
+  (1) **KÖZÖS STORE:** új `linux/share-history.py` (`prepare`/`status`/`activate`/`--rollback`,
+  `--dsh-home`); a `<repo>/.dsh-shared/` (gitignore) **14 workspace**, a Windows repo-workspace
+  **91 session** (83 Windows v3 + 8 Linux v4), a Linux default „Linux-only" jelöléssel; a Linux
+  repo-sessionök a Windows D-repo slugjába másolva. A `prepare` a Windows `.dsh`-ból (sessions 896 MB,
+  attachments 1,3 GB) és a Linux `.dsh`-ból épít; a `storages/workspace.json` a közös, a régi Linux
+  regiszter nem írja felül. **A Linux `~/.dsh` aktiválása még hátra van** (a futó 43663/3081 miatt,
+  AGENTS 1.5); a shell induláskor automatikusan megpróbálja, ha nincs más harness.
+  (2) **PATH MAPPING:** 13 Linux path-alias symlink (`~/.local/state/dsh-linux/aliases/D:\…` →
+  `/mnt/fagylalt/…`); a shell a DSH-t ebből a könyvtárból indítja (`DSH_WORKSPACE=D:\Szerver\Deepseek
+  Harness`); a Windows oldalon a `C:\mnt\fagylalt` junction (a Linux `/mnt/…` session-cwd-khez).
+  (3) **WINDOWS 0.2.2:** új `windows/upgrade-0.2.2.ps1` — mentés, `@deepseek-ai/dsh@0.2.2-rc.5`,
+  a `.dsh` sessions/storages/attachments junctionjei a közös store-ra, `C:\mnt\fagylalt`, a `web`
+  profil 0.2.2-es változata (Linux `dsh.patch.yml`, `package.json`, `standard-free` home patch,
+  plugin-junctionök), figyelmeztetés az `agent-presets`-re. A Windows oldali futtatás felhasználói lépés.
+  (4) **DEVADMIN LINUX:** új `plugins/dsh-devadmin/lib/linux.js` + `index.js` Linux-ág (`php -S`
+  projektenként, `/mnt/fagylalt/Herd|Szerver` felismerés, start/stop/restart, state/logok/php/desktop);
+  a `devadmin` `disabled` sora kikerült a `linux/profile/dsh.patch.yml`-ból és a telepített profilból.
+  **MÉRVE:** 2 projekt (`jelentkezes-redirect`, `termeszetgyogyaszoktatas-L12/public`), `php 8.5.13`,
+  8000 **HTTP 200**, 8001 L12 **HTTP 500** (`pdo_mysql` hiány + nincs MySQL a 3306-on); a L12
+  runbook: `docs/LINUX-L12.md`. Teszt: `linux.test.mjs` **2/2**.
+  (5) **SENTINEL/FTP LINUX:** a `dsh-sandbox-sentinel` Linux bwrap/Landlock osztályt és platformfüggő
+  playbookot kapott; a `dsh-ftp-deploy` Linuxon AES-256-GCM helyi titoktárat (kulcs mode 600).
+  Tesztek: sentinel **26/26**, FTP **42/42**.
+  (6) **PANELEK:** a 6 panel egyetlen `QWebEngineProfile`-t használ; a kiválasztott session
+  `data-row-key`-ról olvasva, JSON-hídon (a PySide6 nem ad át JS-objektumot), `last_session` restore,
+  DOM-klikk + title-kereső fallback; a tokenes URL-t csak az első panel tölti be, a többi plain URL-t
+  (közös süti). **MÉRVE:** a látható desktop 1 3 panelje ugyanazt a sessiont nyitja; a desktop 2
+  session-listája még üres. Teszt: `share-history` **8/8**.
+  (7) **KORLÁTOK:** a Linux közös store aktiválása, a Windows 0.2.2 futtatása, a L12 `php-mysqlnd` +
+  MariaDB, a desktop 2 panel és a `deepseek-account` network log továbbra is nyitott.
+
 - `2026-12-08` (Linux saját DSH: 2×3 paneles tálca + plain `dsh web` fallback) —
   **a felhasználó: „csináld a javasolt fejlesztést, de fontos, hogy a windows alatti
   verzió is maradjon működőképes és a dsh web is maradjon meg fallback opcióként a

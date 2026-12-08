@@ -38,6 +38,7 @@ import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as linux from "./linux.js";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 /** A workspace repo gyokere (`plugins/dsh-devadmin` ket szinttel feljebb). */
@@ -146,6 +147,7 @@ function tailFile(path, lines) {
  * @param verb - `start` | `stop` | `restart`.
  */
 function launchService(serviceId, verb) {
+  if (process.platform === "linux") return Promise.resolve(linux.launchService(serviceId, verb));
   return new Promise((resolve) => {
     if (!/^(caddy|all|php:[A-Za-z0-9._-]+)$/u.test(serviceId)) {
       resolve({ ok: false, error: `ervenytelen szolgaltatas: ${serviceId}` });
@@ -402,6 +404,7 @@ async function autostartEntries() {
 // ------------------------------------------------------------------ routes ---
 
 async function handleState(_req, res) {
+  if (process.platform === "linux") return linux.handleState(_req, res);
   // CACHE (2026-11-16, mért terhelés): ez a végpont minden hívásnál HTTP-próbát
   // indít a dev oldalakra (Laravel-indítás) és port-tulajdonosokat kérdez, ezért
   // ~3 s. A fejléc 6 panelből pollozta 2 s-onként → folyamatos kérésözön a dev
@@ -548,6 +551,7 @@ async function availablePhpVersions() {
  * - `use&version=8.5.12`: a `current` junction átállítása (ez gyors, szinkron)
  */
 async function handlePhp(url, res) {
+  if (process.platform === "linux") return linux.handlePhp(url, res);
   const action = url.searchParams.get("action") ?? "available";
   const version = (url.searchParams.get("version") ?? "").trim();
 
@@ -655,6 +659,7 @@ function readDesktopIndex() {
   }
 }
 function handleDesktop(url, res) {
+  if (process.platform === "linux") return linux.handleDesktop(url, res);
   const n = Number(url.searchParams.get("n") ?? "0");
   // `n` NÉLKÜL: olcsó OLVASÁS (a fejléc pollja) — ez nem ír fájlt, és nem
   // indít HTTP-próbát (lásd desktopPayload()).
@@ -671,6 +676,7 @@ function handleDesktop(url, res) {
   return json(res, 200, { ok: true, desktop: n, file });
 }
 async function handleSite(url, res) {
+  if (process.platform === "linux") return linux.handleSite(url, res);
   const action = url.searchParams.get("action") ?? "save";
   if (action !== "save") return json(res, 400, { ok: false, error: `ismeretlen site action: ${action}` });
 
@@ -717,6 +723,7 @@ async function handleSite(url, res) {
 }
 
 async function handleAction(url, res) {
+  if (process.platform === "linux") return linux.handleAction(url, res);
   const action = url.searchParams.get("action") ?? "";
   if (action === "start" || action === "stop" || action === "restart") {
     const result = await launchHidden(action);
@@ -767,6 +774,7 @@ async function handleAction(url, res) {
 }
 
 function handleLogs(url, res) {
+  if (process.platform === "linux") return linux.handleLogs(url, res);
   const site = (url.searchParams.get("site") ?? "").toLowerCase();
   const tail = Number(url.searchParams.get("tail") ?? "80") || 80;
   const body = {

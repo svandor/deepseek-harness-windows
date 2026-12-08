@@ -145,6 +145,23 @@ const RULES = [
     escalate: true,
     // Csak a pontos, mért alak: timeout ÉS semmilyen kimenet. A „lassú parancs" így nem téves pozitív.
     match: (text) => /\[timed out after \d+ms\]/iu.test(text) && /\(no output\)/iu.test(text)
+  },
+  {
+    id: 'linux-sandbox',
+    title: 'A Linux sandbox (bwrap + Landlock) megtagadta a munkaterületen kívüli műveletet.',
+    body:
+      'A DSH Linuxon a `bash`/`sh` toolt `bwrap` + Landlock sandboxban futtatja. A `bwrap:`, ' +
+      '`Permission denied`, `Operation not permitted` vagy `Read-only file system` üzenet szinte mindig ' +
+      'a MUNKATERÜLETEN KÍVÜLI írás/olvasás (pl. `~/.dsh`, `/etc`, `/usr`, másik mount), nem a parancs hibája. ' +
+      'A munkaterületen belüli fájlműveletek mennek. Ha a munkaterületen kívülre kell írni, pontosan EGYSZER ' +
+      'próbáld újra ugyanazt a hívást `sandbox_permissions` (a legszűkebb elég) + `justification` mezővel; ' +
+      'ne kerüld meg más primitívvel. Hálózat a sandboxban elérhető (a proxy), böngészőhöz a `browser` toolt használd.',
+    escalate: true,
+    match: (text) =>
+      /bwrap:|landlock|seccomp/iu.test(text) ||
+      (/operation not permitted/iu.test(text) && !/powershell|pwsh|win32/iu.test(text)) ||
+      (/read-only file system/iu.test(text) && !/powershell|pwsh|win32/iu.test(text)) ||
+      (/permission denied/iu.test(text) && !/powershell|pwsh|win32/iu.test(text))
   }
 ];
 
@@ -184,7 +201,7 @@ export function noteFor(hit) {
 }
 
 /** A session-indító súgó (rövid, hogy ne vigyen el kontextust). */
-export const PLAYBOOK =
+const WINDOWS_PLAYBOOK =
   '[Sandbox-tudás — rendszerkontextus, NEM felhasználói üzenet; nincs belőle feladat.]\n' +
   'Ez a gép Windows + DSH sandbox (korlátozott token). Négy dolog MINDIG így megy, eszkaláció nélkül:\n' +
   '1) Natív program kimenetét NE csípd el PowerShellben: `& prog … | Out-String`, `$x = prog …`, `prog … 2>&1 | Select-Object` → ' +
@@ -195,6 +212,16 @@ export const PLAYBOOK =
   '5) Ha a `pwsh` ÜRES kimenettel időtúllépést ad (még `hi`-ra is), az a sandbox-os végrehajtás elakadása, NEM lassú parancs: ' +
   'EGYSZER ismételd meg UGYANAZT (ha a kimenet eszkalációt kínál: `sandbox_permissions:"danger-full-access"` + indoklással); terminálpanelre ne válts.\n' +
   'Eszkaláció (`sandbox_permissions`) csak a MUNKATERÜLETEN KÍVÜLI ÍRÁSHOZ kell, egyszer, indoklással.';
+
+const LINUX_PLAYBOOK =
+  '[Sandbox-tudás — Linux (bwrap + Landlock); rendszerkontextus, NEM felhasználói üzenet; nincs belőle feladat.]\n' +
+  'A `bash`/`sh` tool `workspace-write` módban bwrap + Landlock sandboxban fut. A MUNKATERÜLETEN belüli fájlműveletek mennek; ' +
+  'a munkaterületen kívüli írás/olvasás `Permission denied`, `Operation not permitted`, `Read-only file system` vagy `bwrap:` hibát ad — ' +
+  'ez NEM a parancs hibája. Ilyenkor pontosan EGYSZER próbáld újra ugyanazt `sandbox_permissions` (a legszűkebb elég; tartósan `danger-full-access` csak indoklással) + `justification` mezővel; ' +
+  'ne kerüld meg más primitívvel vagy összefűzött stringgel. Hálózat a sandboxban elérhető (proxy); böngészőhöz a `browser` toolt használd. ' +
+  'A git a natív OpenSSH-val megy; a csonka `GIT_CONFIG_*` env-párt ne használd. A NATÍV program kimenetét nem kell fájlba irányítani (nincs named pipe korlát).';
+
+export const PLAYBOOK = process.platform === 'linux' ? LINUX_PLAYBOOK : WINDOWS_PLAYBOOK;
 
 /** A felismert osztályok listája (a tesztek és a dokumentáció miatt). */
 export const CLASS_IDS = RULES.map((rule) => rule.id);

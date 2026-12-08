@@ -92,15 +92,15 @@ test("a jegyzet kimondja, hogy nem kell eszkalálni", () => {
   assert.match(note, /cmd \/c/u);
 });
 
-test("a session-súgó rövid és tartalmazza az öt szabályt", () => {
+test("a session-súgó rövid és tartalmazza a platform-szabályokat", () => {
   // A korlát szándékosan laza: a lényeg, hogy a súgó ne vigyen el érdemi kontextust.
   assert.ok(PLAYBOOK.length < 1700, `a súgó rövid marad (${PLAYBOOK.length} karakter)`);
   assert.match(PLAYBOOK, /NEM felhasználói üzenet/u);
   assert.match(PLAYBOOK, /pipe/u);
-  assert.match(PLAYBOOK, /web_fetch/u);
+  assert.match(PLAYBOOK, /web_fetch|browser/u);
   assert.match(PLAYBOOK, /browser/u);
-  assert.match(PLAYBOOK, /GIT_SSH/u);
-  assert.match(PLAYBOOK, /danger-full-access/u, "az 5. szabály (néma pwsh) benne van");
+  assert.match(PLAYBOOK, /GIT_SSH|OpenSSH/u);
+  assert.match(PLAYBOOK, /danger-full-access/u, "az eszkalációs szabály benne van");
 });
 
 test("a MÉRT néma pwsh-időtúllépés a confined-timeout osztály (2026-11-30)", () => {
@@ -123,7 +123,7 @@ test("a lassú, de KIMENETET adó parancs NEM confined-timeout (nincs téves poz
   }
 });
 
-test("a nyolc osztály mind létezik", () => {
+test("a platform-osztályok mind léteznek", () => {
   assert.deepEqual(CLASS_IDS, [
     "pipe-capture",
     "msys-sh",
@@ -132,6 +132,7 @@ test("a nyolc osztály mind létezik", () => {
     "node-spawn",
     "sandbox-write",
     "access-denied-hu",
-    "confined-timeout"
+    "confined-timeout",
+    "linux-sandbox"
   ]);
 });

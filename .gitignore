@@ -1,5 +1,6 @@
 # --- titkok és helyi állapot (SOHA ne kerüljön a repóba) ----------------------
 state/
+.dsh-shared/
 *.credentials.yaml
 .credentials.yaml
 settings.yaml
