@@ -2,7 +2,7 @@
 
 > English version: [`LINUX-ATTELEPITES.en.md`](LINUX-ATTELEPITES.en.md).
 
-**Státusz:** terv + mérés (2026-12-07). A leltár ezen a Windows-gépen készült és
+**Státusz:** terv + mérés (2026-12-07); a **saját Linux shell és a `dsh` profil 2026-12-08-án megvalósult és telepítésre került** (lásd 14. pont). A leltár ezen a Windows-gépen készült és
 ismételhető (`node tools\portability-scan.mjs`); a végrehajtás Linuxon történik,
 ezért minden lépéshez **elfogadási teszt** tartozik, nem „kész, mert lefutott".
 
@@ -429,3 +429,58 @@ A token URL igazság-forrása Linuxon is a motor saját naplója:
 > `dsh-sandbox-sentinel` Linux-hibaosztályai, a `dsh-browser` Chromium-keresése és
 > a `tools\` 9 Linux-üzemi szkriptje (M2–M3). Ezek nélkül a felület **elindul és
 > használható**, de a fenti részek Linuxon hibára futhatnak.
+
+---
+
+## 14. Megvalósult Linux shell (2026-12-08)
+
+A 13. pontban leírt, akkor még nem tesztelt kiadás helyett a saját DSH Linuxon
+**külön `dsh` profilt** kapott; a `web` profil érintetlen maradt, ezért a plain
+`dsh web` fallback továbbra is működik.
+
+### 14.1 Mi épült meg
+
+| komponens | fájl / hely | mit tesz |
+|---|---|---|
+| shell | `linux/shell/dsh_shell.py` | 2 app-szintű munkaasztal × 3 panel (PySide6 + QtWebEngine), panelenként saját perzisztens profil; QSystemTrayIcon menü (1/2. asztal, 1–6 panel, újratöltés, harness-újraindítás, naplók, kilépés) |
+| felügyelet | ugyanott | `dsh --profile dsh` indítás, token a **stdoutból** (0.2.2-n nincs `~/.dsh/dsh-web/harness.log`), `DSH_STATE_DIR/harness.url`, backoff 2/4/8/16/30 s, max 5 próba, egy példány (QLockFile + QLocalServer) |
+| profil | `~/.dsh/profiles/dsh` | a 15 plugin symlinkje + `linux/profile/dsh.patch.yml`; a `web` profil érintetlen |
+| preset | `~/.dsh/cordis.patch.yml` + `linux/profile/preset-standard-free.patch.yml` | a `standard-free` agent-preset **0.2.2-es bundle-deklarációja** (a régi `.agent-presets/` könyvtárat a 0.2.2 már nem olvassa) |
+| állapot | `~/.local/state/dsh-linux` (`DSH_STATE_DIR`) | per-OS állapot; a Windows 3,5 GB-os `state/`-je nem keveredik a Linuxéval |
+| telepítő | `install.sh` | pluginok, profil, home patch, Windows settings/credentials, shell, KDE autostart, systemd; dry-run, backup, semmit nem töröl |
+| systemd | `linux/systemd/*.in` | proxy (4123), robot (4180), retune timer; a harness unit telepítve, de **nincs** engedélyezve (a tálcáé) |
+
+### 14.2 Ellenőrzött állapot
+
+- `dsh --profile dsh --dump-config`: a `standard-free` deklaráció és a 4 projekt
+  agent-tool (terminal, browser, sandbox-sentinel, settlement-guard) a presetben.
+- izolált boot: 0 import-hiba, HTTP 401, token; a shell offscreen füsttesztje
+  6/6 panel betöltés, `SMOKE_OK`.
+- látható Wayland indítás: shell + `dsh --profile dsh` a 3081-en (a 3080-at a régi
+  példány foglalta), 3+3 panel, tálca StatusNotifier item, a képernyőképen a
+  „Standard (ingyenes delegálás)” preset és a költségprofil látszik.
+- `dsh-proxy` `/healthz`: `{"ok":true,"usable":true,"workerUsable":true,"missingKeys":{}}`;
+  a robot panel 4180-on HTTP 200; a proxy a `.credentials.yaml` `refs:` blokkjából
+  kapja a kulcsokat (`DSH_HOME` a unitban).
+- `node tools/linux-preflight.mjs`: minden kötelező követelmény zöld (Helium,
+  PySide6/QtWebEngine, telepítés, engine 0.2.2-rc.5).
+
+### 14.3 Ismert korlátok
+
+- a `deepseek-account` kliens `network` hibát logol a balance/profile kérésre
+  (a model listing és a bejelentkezés megy);
+- a `dsh-devadmin` Linuxon letiltva (caddy/php-fpm nélkül);
+- a `dsh-sandbox-sentinel` Linux-osztályai és a `dsh-ftp-deploy` titoktára
+  Linuxon még nem teljes;
+- a Windows-os „4. felület: robot panel” még nincs külön panelként a shellben;
+- a `state/` Windows-os WebView2/browser-profiljai (2,8 GB + 563 MB) továbbra is
+  a közös NTFS-en vannak; Linuxon nem használódnak.
+
+### 14.4 Használat
+
+```bash
+bash install.sh --systemd --dry-run
+bash install.sh --systemd
+~/.local/bin/dsh-shell          # 2×3 + tálca
+dsh web --port 0                # plain fallback (a web profil érintetlen)
+```

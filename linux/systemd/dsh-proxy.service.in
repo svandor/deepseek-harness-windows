@@ -9,7 +9,9 @@ StartLimitBurst=5
 [Service]
 Type=simple
 WorkingDirectory=@REPO@/providers
-ExecStart=@NODE@ @REPO@/providers/proxy.mjs
+ExecStart="@NODE@" "@REPO@/providers/proxy.mjs"
+Environment="DSH_STATE_DIR=@STATE@"
+Environment="DSH_HOME=@DSHHOME@"
 Restart=on-failure
 RestartSec=5
 StandardOutput=journal

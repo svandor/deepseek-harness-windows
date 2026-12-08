@@ -35,8 +35,11 @@ const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 /** A repó gyökere (a `plugins\dsh-browser` két szinttel lejjebb). */
 const REPO_ROOT = resolve(PACKAGE_ROOT, "..", "..");
 
-/** Az állapot-könyvtár. */
-const STATE_DIR = join(REPO_ROOT, "state");
+/**
+ * Az állapot-könyvtár. Linuxon a shell `DSH_STATE_DIR`-t ad a per-OS állapothoz;
+ * enélkül a repó `state\`-je (Windows-viselkedés).
+ */
+const STATE_DIR = process.env.DSH_STATE_DIR ? resolve(process.env.DSH_STATE_DIR) : join(REPO_ROOT, "state");
 
 /** A tartós profilok helye. */
 const PROFILE_ROOT = join(STATE_DIR, "browser-profiles");

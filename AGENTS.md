@@ -1,5 +1,18 @@
 # Projekt-szabályok — DeepSeek Harness (Windows)
 
+> **LINUX (Nobara 44 / KDE Plasma 6) — ami MÁS, mint Windowson.** A
+> Windows-specifikus P0-minták (`wscript`/VBS, `-WindowStyle Hidden`, WMI/CIM,
+> `taskkill /IM`, `mklink /J`, `schtasks`, `%TEMP%`, meghajtóbetűs utak) Linuxon
+> **nem érvényesek és nem használandók**; helyettük: `systemd --user`,
+> `bwrap`, `/proc`, `ln -s`, folyamatcsoportos `kill`, KDE autostart. A
+> **fókusz/ablak szabály (1. pont) Linuxon is áll**: magától ne nyiss látható
+> ablakot; a kivétel a felhasználó által kért tálca/ablak. A saját DSH Linuxon:
+> `dsh --profile dsh` + `linux/shell/dsh_shell.py` (2×3 panel + tálca); a plain
+> `dsh web` **fallback** marad. A futásidejű állapot Linuxon
+> `~/.local/state/dsh-linux` (`DSH_STATE_DIR`), a Windows `state/` érintetlen.
+> A Windows-os `install.ps1`/`bin/*.exe`/`.ps1` fájlok nem törölhetők: a Windows
+> ág továbbra is működőképes kell maradjon (platform szerinti ágak).
+
 Ezek a szabályok a **teljes munkaterületre** érvényesek, minden ágensre és minden
 ember által írt automatizmusra. Nem javaslatok: megszegésük súlyos hiba, és a
 hibás komponenst vissza kell vonni.
@@ -403,6 +416,68 @@ tömörítés után is meglegyenek.
   szándéka a lomtár/mentés, nem a minta megkerülése. Ez háló, nem homokozó.
 
 ## 4. Változásnapló
+
+- `2026-12-08` (Linux saját DSH: 2×3 paneles tálca + plain `dsh web` fallback) —
+  **a felhasználó: „csináld a javasolt fejlesztést, de fontos, hogy a windows alatti
+  verzió is maradjon működőképes és a dsh web is maradjon meg fallback opcióként a
+  saját ide mellett. mindenekelőtt csinálj a repóról biztonsági mentést”**.
+  (1) **MENTÉS (első lépés):** `git bundle --all` + teljes worktree-tar a
+  `/home/svandor/Backups/dsh-pre-linux-20261208-081026/` alatt (bundle 4,1 MB,
+  worktree 41 MB, `git bundle verify` = „complete history”), a Linux `~/.dsh`
+  teljes mentése `/home/svandor/Backups/dsh-home-pre-linux-20261208-081131/`, a
+  telepítő saját mentése `~/.dsh/backups/pre-linux-20261208-082323/`.
+  (2) **SAJÁT PROFIL, FALLBACK MEGTARTÁSA:** a `web` profil **érintetlen**; az új
+  `dsh` profil (`~/.dsh/profiles/dsh`) kapja a 15 plugin-symlinket és a
+  `linux/profile/dsh.patch.yml` host-insertjeit. A `standard-free` agent-preset
+  **0.2.2-es bundle-deklarációként** él a home-szintű `~/.dsh/cordis.patch.yml`-ban
+  (a régi `.agent-presets/` könyvtárat a 0.2.2 már nem olvassa); a `dsh` profil
+  patch-e állítja default-nak, a plain `web` a gyári `standard`-ot használja.
+  A Windows `settings.yaml` (57 KB, 0 drive-path) átemelve, az `agent-presets`
+  szekció nélkül; a `.credentials.yaml` a Linux account rekordok **megtartásával**
+  kapta a Windows `refs:` blokkját (13 kulcs). A settings.yaml-t a 0.2.2 az első
+  booton importálja (`settings.yaml.imported`), onnantól a settings-store az igazság.
+  (3) **SHELL:** új `linux/shell/dsh_shell.py` (PySide6 6.11 + QtWebEngine): 2
+  app-szintű munkaasztal × 3 panel, panelenként saját perzisztens
+  `QWebEngineProfile` (független workspace/session, mint a WebView2 paneleknél);
+  `QSystemTrayIcon` (KDE StatusNotifierItem) menü: megnyitás, 1/2. asztal, 1–6
+  panel, újratöltés, harness-újraindítás, naplók, kilépés; a `dsh --profile dsh`
+  motort indítja, a token URL-t a **stdoutból** olvassa (0.2.2-n a
+  `~/.dsh/dsh-web/harness.log` már nincs), a `DSH_STATE_DIR/harness.url`-ba írja;
+  backoff 2/4/8/16/30 s, max 5 próba; egy példány (QLockFile + QLocalServer);
+  KDE autostart (`~/.config/autostart/dsh-shell.desktop`) és menübelépő.
+  (4) **PER-OS STATE:** a shell a harnessnek `DSH_STATE_DIR=~/.local/state/dsh-linux`
+  környezetet ad; a `dsh-heap-guard`, `dsh-terminal-tool`, `dsh-browser`,
+  `dsh-ui-extras`, `dsh-process-guard`, `dsh-ftp-deploy`, `dsh-koltseg` ezt
+  olvassák (a Windows-on változatlanul a repó `state/`-je). A Windows 3,5 GB-os
+  `state/` (WebView2 + browser-profilok) így nem keveredik a Linuxéval.
+  (5) **SZOLGÁLTATÁSOK:** a systemd unitok idézőjelezve (a repó útjában szóköz van),
+  `DSH_HOME`/`DSH_STATE_DIR`/`DSH_PROFILE` beállítva; a proxy a
+  `.credentials.yaml` refs blokkjából kapja a kulcsokat. **MÉRVE:**
+  `dsh-proxy` + `dsh-robot` + `dsh-retune.timer` aktív, `/healthz` =
+  `{"ok":true,"usable":true,"workerUsable":true,"missingKeys":{}}`, a robot panel
+  4180-on HTTP 200. A `dsh-harness.service` telepítve, de **nincs** engedélyezve
+  (a harness a tálcáé; így nincs két példány).
+  (6) **MÉRVE — a shell él:** a látható Wayland indítás után a shell pid 35086,
+  a `dsh --profile dsh` harness a 3081-en (a 3080-at a régi példány foglalta), a
+  6 panel betöltött (3+3), a tálca StatusNotifier item regisztrálva
+  (`:1.185/StatusNotifierItem`), a képernyőképen a 3 paneles DSH UI („Standard
+  (ingyenes delegálás)”, költségprofil) látszik. A `dsh-ui-extras` kliens
+  `settingsScope` utáni várakozását megszüntettük (0.2.2-n nincs ilyen service;
+  a theme-store fallback); a `dsh-browser` Heliumot is felismer, a `restart-node.js`
+  Linuxon `ss`/`SIGTERM` ágat kapott. A plain fallback: `dsh web` (a `web` profil
+  érintetlen), külön menübelépővel.
+  (7) **WINDOWS:** a módosítások platform szerint ágaznak (`process.platform`,
+  `DSH_STATE_DIR` nélkül a régi `state/`), a `bin/*.exe`, `*.ps1`, `install.ps1`
+  érintetlen; a `.gitattributes`/`git` beállítások változatlanok. A `dsh-ui-extras`
+  kliens inject-listájából kikerült a `settingsScope` (Windowson a téma-host-mentés
+  helyett lokális preferencia — működő, nem blokkoló).
+  (8) **KORLÁTOK (kimondva):** a `deepseek-account` kliens a custom harnessben
+  `network` hibát logol (a balance/profile kérés; a model listing és a bejelentkezés
+  megy), a `dsh-devadmin` Linuxon letiltva (caddy/php-fpm nélkül), a
+  `dsh-sandbox-sentinel` Linux-osztályai és a `dsh-ftp-deploy` titoktára Linuxon
+  még nem teljes, a robot-panel 4. felületként még nincs a shellben. A jelenlegi
+  session (43663) és a régi 3080-as példány a telepítés után is fut; a tiszta
+  indulás a következő login (autostart) vagy a menüből indított shell.
 
 - `2026-12-07` (v0.3.1 kiadás: Windows csomagok + **git-ből telepíthető Linux
   kiadás**) — **a felhasználó: „a linux alól giten fel tudnám telepíteni, ha csinálsz

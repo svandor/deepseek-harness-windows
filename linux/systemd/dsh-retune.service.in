@@ -3,12 +3,14 @@
 # Alapból JELENTÉST ír (providers/reports/), és NEM írja át a settings.yaml-t:
 # az `--apply` a felhasználó döntése (a retune a modell-listát cseréli).
 # Átírás engedélyezése: systemctl --user edit dsh-retune.service
-#   → ExecStart=@NODE@ @REPO@/providers/retune.mjs --apply
+#   → ExecStart="@NODE@" "@REPO@/providers/retune.mjs" --apply
 Description=DeepSeek Harness model retune — @REPO@
 
 [Service]
 Type=oneshot
 WorkingDirectory=@REPO@
-ExecStart=@NODE@ @REPO@/providers/retune.mjs
+ExecStart="@NODE@" "@REPO@/providers/retune.mjs"
+Environment="DSH_STATE_DIR=@STATE@"
+Environment="DSH_HOME=@DSHHOME@"
 StandardOutput=journal
 StandardError=journal

@@ -20,14 +20,17 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** A plugin gyökere (a repó `plugins\dsh-terminal-tool` mappája). */
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-/** A repó `state\` mappája — ugyanaz, amit a host-oldali panel használ. */
-const STATE_DIR = join(PACKAGE_ROOT, "..", "..", "state");
+/**
+ * A `state\` mappa — ugyanaz, amit a host-oldali panel használ. Linuxon a shell
+ * `DSH_STATE_DIR`-t ad, ezért a Windows-os és a Linux-os futás állapota különül.
+ */
+const STATE_DIR = process.env.DSH_STATE_DIR ? resolve(process.env.DSH_STATE_DIR) : join(PACKAGE_ROOT, "..", "..", "state");
 const REQUEST_PATH = join(STATE_DIR, "terminal-request.json");
 const RESPONSE_PATH = join(STATE_DIR, "terminal-response.json");
 

@@ -2,7 +2,7 @@
 
 > Magyar változat: [`LINUX-ATTELEPITES.md`](LINUX-ATTELEPITES.md).
 
-**Status:** plan + measurement (2026-12-07). The inventory was produced on this
+**Status:** plan + measurement (2026-12-07); the **custom Linux shell and the `dsh` profile were implemented and installed on 2026-12-08** (see section 14). The inventory was produced on this
 Windows machine and is repeatable (`node tools\portability-scan.mjs`); the
 execution happens on Linux, so every step has an **acceptance test** instead of
 "done because it ran".
@@ -433,3 +433,58 @@ The token URL's source of truth on Linux is the engine's own log:
 > Linux error classes, `dsh-browser`'s Chromium lookup, and the 9 Linux-operation
 > `tools\` scripts (M2–M3). Without them the UI **starts and is usable**, but the
 > parts above may fail on Linux.
+
+---
+
+## 14. Implemented Linux shell (2026-12-08)
+
+The previously untested release was replaced on Linux by a **separate `dsh`
+profile**; the `web` profile stays untouched, so the plain `dsh web` fallback
+keeps working.
+
+### 14.1 What was built
+
+| component | file / location | what it does |
+|---|---|---|
+| shell | `linux/shell/dsh_shell.py` | 2 app-level workspaces × 3 panes (PySide6 + QtWebEngine), a persistent profile per pane; QSystemTrayIcon menu (workspace 1/2, 1–6 panes, reload, restart harness, logs, quit) |
+| supervision | same file | starts `dsh --profile dsh`, reads the token from **stdout** (0.2.2 has no `~/.dsh/dsh-web/harness.log`), writes `DSH_STATE_DIR/harness.url`; backoff 2/4/8/16/30 s, max 5 attempts; single instance (QLockFile + QLocalServer) |
+| profile | `~/.dsh/profiles/dsh` | the 15 plugin symlinks + `linux/profile/dsh.patch.yml`; the `web` profile is untouched |
+| preset | `~/.dsh/cordis.patch.yml` + `linux/profile/preset-standard-free.patch.yml` | the `standard-free` agent preset as a **0.2.2 bundle declaration** (0.2.2 no longer reads the legacy `.agent-presets/` directory) |
+| state | `~/.local/state/dsh-linux` (`DSH_STATE_DIR`) | per-OS state; the 3.5 GB Windows `state/` (WebView2 + browser profiles) is not mixed in |
+| installer | `install.sh` | plugins, profile, home patch, Windows settings/credentials import, shell, KDE autostart, systemd; dry-run, backups, never deletes |
+| systemd | `linux/systemd/*.in` | proxy (4123), robot (4180), retune timer; the harness unit is installed but **not enabled** (the tray owns it) |
+
+### 14.2 Verified state
+
+- `dsh --profile dsh --dump-config`: the `standard-free` declaration and the 4
+  project agent tools (terminal, browser, sandbox-sentinel, settlement-guard).
+- isolated boot: 0 import failures, HTTP 401, token; offscreen shell smoke:
+  6/6 panes loaded, `SMOKE_OK`.
+- visible Wayland launch: shell + `dsh --profile dsh` on 3081 (3080 was held by
+  the old instance), 3+3 panes, tray StatusNotifierItem, the screenshot shows the
+  “Standard (ingyenes delegálás)” preset and the cost panel.
+- `dsh-proxy` `/healthz`: `{"ok":true,"usable":true,"workerUsable":true,"missingKeys":{}}`;
+  the robot panel returns HTTP 200 on 4180; the proxy reads the keys from the
+  `.credentials.yaml` `refs:` block (`DSH_HOME` in the unit).
+- `node tools/linux-preflight.mjs`: every required check is green (Helium,
+  PySide6/QtWebEngine, installation, engine 0.2.2-rc.5).
+
+### 14.3 Known limitations
+
+- the `deepseek-account` client logs a `network` error for the balance/profile
+  request (model listing and sign-in work);
+- `dsh-devadmin` is disabled on Linux (no caddy/php-fpm);
+- `dsh-sandbox-sentinel`'s Linux classes and `dsh-ftp-deploy`'s secret store are
+  not complete on Linux yet;
+- the Windows “4th surface: robot panel” is not yet a separate pane in the shell;
+- the Windows WebView2/browser-profile caches (2.8 GB + 563 MB) still live in the
+  shared NTFS `state/`; Linux does not use them.
+
+### 14.4 Usage
+
+```bash
+bash install.sh --systemd --dry-run
+bash install.sh --systemd
+~/.local/bin/dsh-shell          # 2×3 + tray
+dsh web --port 0                # plain fallback (web profile untouched)
+```

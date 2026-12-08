@@ -75,7 +75,7 @@
  * The plugin also serves its own static asset directory.
  */
 import { readFileSync, readdirSync, existsSync, writeFileSync, statSync, mkdirSync, copyFileSync, renameSync, appendFileSync, realpathSync } from "node:fs";
-import { join, resolve, relative } from "node:path";
+import { join, resolve, relative, win32 } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFile, spawnSync } from "node:child_process";
@@ -115,7 +115,9 @@ const WINDOWS_SHELL = resolveWindowsShell();
 function windowsShellPath(platform = process.platform, env = process.env, exists = existsSync) {
   if (platform !== "win32") return "/bin/sh";
   const systemRoot = env.SystemRoot || env.WINDIR || "C:\\Windows";
-  const candidate = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  // win32.join: a függvényt a tesztek Linuxon is win32 módban hívják, ott a
+  // sima `join` perjelet tenne a Windows-útba; valódi Windowson ugyanaz.
+  const candidate = win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   return exists(candidate) ? candidate : "powershell.exe";
 }
 
@@ -136,6 +138,13 @@ const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
  * A kiadás- és telepítő-szkriptek innen érhetők el (`tools/`).
  */
 const REPO_ROOT = join(PACKAGE_ROOT, "..", "..");
+
+/**
+ * A futásidejű állapot helye. Linuxon a tálca/shell `DSH_STATE_DIR`-t ad, hogy
+ * a Windows-os `state\` (WebView2-profilok, panelek, PID-ek) NE keveredjen a
+ * Linuxéval; a változó nélkül marad a régi `<repó>/state` (Windows).
+ */
+const STATE_DIR = process.env.DSH_STATE_DIR ? resolve(process.env.DSH_STATE_DIR) : join(REPO_ROOT, "state");
 
 /** DeepSeek's account balance endpoint (documented, Bearer auth). */
 const BALANCE_URL = "https://api.deepseek.com/user/balance";
@@ -726,8 +735,8 @@ async function handleGithub(req, res) {
  * A panel ebből a fájlból tudja meg, hogy a kiadás fut, kész vagy elbukott —
  * és ugyanez a forrás véd a két egyidejű kiadás ellen is.
  */
-const RELEASE_STATUS_FILE = join(REPO_ROOT, "state", "release-status.json");
-const RELEASE_LOG_FILE = join(REPO_ROOT, "state", "release-log.txt");
+const RELEASE_STATUS_FILE = join(STATE_DIR, "release-status.json");
+const RELEASE_LOG_FILE = join(STATE_DIR, "release-log.txt");
 
 /** A kiadás állapotfájlja ennyi után számít elavultnak (a build+feltöltés bőven belefér). */
 const RELEASE_STALE_MS = 45 * 60 * 1000;
@@ -1802,7 +1811,7 @@ let runSequence = 0;
  * munkaterület-útvonaluk alapján azonosíthatók újra.
  */
 function runsFilePath() {
-  return join(PACKAGE_ROOT, "..", "..", "state", "runs.json");
+  return join(STATE_DIR, "runs.json");
 }
 
 /**
@@ -1877,7 +1886,7 @@ function persistRuns(kept = []) {
  */
 function autoResumeRuns(rows) {
   if (process.env.DSH_NO_AUTO_RESUME === "1") return 0;
-  if (existsSync(join(PACKAGE_ROOT, "..", "..", "state", "no-auto-resume"))) return 0;
+  if (existsSync(join(STATE_DIR, "no-auto-resume"))) return 0;
   const attempts = rows
     .filter((row) => typeof row?.command === "string" && row.command.trim().length > 0)
     .filter((row) => typeof row?.workspace === "string" && existsSync(row.workspace))
@@ -2285,7 +2294,7 @@ function appendOutput(run, chunk) {
  */
 function runLogPath(id, startedAt) {
   const stamp = String(startedAt ?? new Date().toISOString()).replace(/[^0-9]/gu, "").slice(0, 14);
-  return join(PACKAGE_ROOT, "..", "..", "state", "runs", `${id}-${stamp}.log`);
+  return join(STATE_DIR, "runs", `${id}-${stamp}.log`);
 }
 
 /** A kimenet hozzáfűzése a memóriabeli pufferhez ÉS a lemezes naplóhoz. */
@@ -2294,7 +2303,7 @@ function appendToRunOutput(run, text) {
   if (run.output.length > 200000) run.output = run.output.slice(-200000);
   if (typeof run.logFile !== "string" || run.logFile.length === 0) return;
   try {
-    const dir = join(PACKAGE_ROOT, "..", "..", "state", "runs");
+    const dir = join(STATE_DIR, "runs");
     if (existsSync(dir) !== true) mkdirSync(dir, { recursive: true });
     appendFileSync(run.logFile, text, "utf8");
   } catch {
@@ -2316,7 +2325,7 @@ function tailRunLog(path, limit = 150000) {
 
 /** The workspace-level run-command configuration path. */
 function runnablesPath() {
-  return join(PACKAGE_ROOT, "..", "..", "state", "runnables.json");
+  return join(STATE_DIR, "runnables.json");
 }
 
 /**
@@ -2455,7 +2464,7 @@ function readRunnables() {
  */
 function writeRunnables(data) {
   try {
-    mkdirSync(join(PACKAGE_ROOT, "..", "..", "state"), { recursive: true });
+    mkdirSync(join(STATE_DIR), { recursive: true });
     writeFileSync(runnablesPath(), JSON.stringify(data, null, 2), "utf8");
     return null;
   } catch (error) {
@@ -3069,7 +3078,7 @@ async function handleCmd(req, res, url) {
 
 /** Path of the remembered-approval document: `state/approvals.json`. */
 function approvalsPath() {
-  return join(PACKAGE_ROOT, "..", "..", "state", "approvals.json");
+  return join(STATE_DIR, "approvals.json");
 }
 
 /** Document version, so a later shape change can migrate instead of guessing. */
@@ -3282,7 +3291,7 @@ function writeApprovals(document) {
   try {
     const target = approvalsPath();
     const temporary = `${target}.tmp`;
-    mkdirSync(join(PACKAGE_ROOT, "..", "..", "state"), { recursive: true });
+    mkdirSync(join(STATE_DIR), { recursive: true });
     writeFileSync(temporary, JSON.stringify(document, null, 2), "utf8");
     renameSync(temporary, target);
     return null;
@@ -4192,7 +4201,7 @@ const USAGE_SNAPSHOT_MAX_KEYS = 4;
 /** A pillanatkép fájlja (tesztben `DSH_USAGE_STATE_DIR`-rel átirányítható). */
 function usageSnapshotFile() {
   const override = typeof process.env.DSH_USAGE_STATE_DIR === "string" ? process.env.DSH_USAGE_STATE_DIR : "";
-  const dir = override.length > 0 ? override : join(PACKAGE_ROOT, "..", "..", "state");
+  const dir = override.length > 0 ? override : join(STATE_DIR);
   return join(dir, "usage-snapshot.json");
 }
 
@@ -4908,7 +4917,7 @@ async function unarchiveSession(registry, sessionId) {
  * and then by panel.
  */
 function layoutPath() {
-  return join(PACKAGE_ROOT, "..", "..", "state", "panel-layout.json");
+  return join(STATE_DIR, "panel-layout.json");
 }
 
 /** Read the whole layout document; an unreadable file is treated as empty. */
@@ -4957,7 +4966,7 @@ function handleLayout(req, res, url) {
   }
   all[workspace] = entry;
   try {
-    mkdirSync(join(PACKAGE_ROOT, "..", "..", "state"), { recursive: true });
+    mkdirSync(join(STATE_DIR), { recursive: true });
     writeFileSync(layoutPath(), JSON.stringify(all, null, 2), "utf8");
     sendJson(res, { ok: true, workspace, layout: entry });
   } catch (error) {
@@ -5090,7 +5099,7 @@ function handleWorkspace(res) {
  */
 function handleHarnessUrl(res) {
   const candidates = [
-    join(PACKAGE_ROOT, "..", "..", "state", "harness.url"),
+    join(STATE_DIR, "harness.url"),
     join(process.env.DSH_HOME ?? join(process.env.USERPROFILE ?? "", ".dsh"), "dsh-web", "harness.url")
   ];
   for (const candidate of candidates) {
@@ -5131,7 +5140,7 @@ function handleHarnessUrl(res) {
  */
 function appendClientLog(text) {
   try {
-    const dir = join(PACKAGE_ROOT, "..", "..", "state");
+    const dir = join(STATE_DIR);
     const file = join(dir, "ui-extras-client.log");
     const stamp = new Date().toISOString();
     writeFileSync(file, `[${stamp}] ${String(text).slice(0, 4000)}\n`, { flag: "a" });
@@ -5212,7 +5221,7 @@ let lastRunWorkspace = null;
  */
 function diagLine(line) {
   try {
-    const dir = join(PACKAGE_ROOT, "..", "..", "state");
+    const dir = join(STATE_DIR);
     mkdirSync(dir, { recursive: true });
     appendFileSync(join(dir, "ui-extras-terminal-diag.log"), `${new Date().toISOString()} ${line}\n`, "utf8");
   } catch {
@@ -5356,7 +5365,7 @@ const handledMailboxIds = new Set();
 
 /** A postafiók fájlpárjai a repó `state\` mappájában. */
 function terminalMailboxPaths() {
-  const stateDir = join(PACKAGE_ROOT, "..", "..", "state");
+  const stateDir = join(STATE_DIR);
   return {
     request: join(stateDir, "terminal-request.json"),
     response: join(stateDir, "terminal-response.json")

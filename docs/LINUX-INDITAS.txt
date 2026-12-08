@@ -61,17 +61,16 @@
        cd ~/dsh/repo
        npm i -g @deepseek-ai/dsh      # latest, 0.2.2-rc.5 (1. pont)
 
- 2.2  Profil létrehozása és a saját réteg telepítése
-       dsh web --no-open &        # első indítás: létrehozza a ~/.dsh profilt
-       sleep 5; kill %1          # utána leállítjuk, a telepítés felülírja
+ 2.2  A saját réteg telepítése (a `dsh` profil; a `web` fallback érintetlen)
        bash install.sh --dry-run  # MUTATJA, mit tenne (nem módosít)
-       bash install.sh --systemd  # symlinkek + profil-patch + preset + systemd
+       bash install.sh --systemd  # symlinkek + dsh profil + home patch + shell
+       # a Windows settings/credentials automatikusan átemelődik, ha megtalálja
 
  2.3  Indítás és ablak
-       systemctl --user start dsh-harness.service
-       bash linux/dsh-window.sh   # Chromium --app a token URL-lel
-       # token URL (ha kézzel kell):
-       grep -o 'http://[^ ]*' ~/.dsh/dsh-web/harness.log | tail -1
+       ~/.local/bin/dsh-shell     # 2×3 panel + rendszertálca (KDE autostart is)
+       dsh web --port 0           # plain fallback (a gyári `web` profil)
+       # token URL (a shell írja): ~/.local/state/dsh-linux/harness.url
+       # 0.2.2-n a ~/.dsh/dsh-web/harness.log már NINCS (stdout/tálca)
 
  KAPCSOLÓK (a `dsh` CLI saját súgója szerint):
        --profile <név>              melyik profil (~/.dsh/profiles/<név>)
@@ -93,14 +92,17 @@
    ~/.npm/_npx/<hash>/node_modules/@deepseek-ai/dsh  npx-es futtatásnál (cache)
 
  KOMPOZÍCIÓ (mit tölt be a felület)
-   ~/.dsh/profiles/web/package.json         bundle-lista (dsh-base, dsh-web-app)
-   ~/.dsh/profiles/web/cordis.patch.yml   saját réteg (10 plugin)
-   ~/.dsh/profiles/web/cordis.yml           a boot generálja (ne szerkeszd)
-   ~/.dsh/profiles/node_modules/            a pluginok: symlink a repóra
-   ~/.dsh/.agent-presets/standard-free/agent.cordis.yml   a modell eszközei
-                                            (4 insert: terminal, browser,
-                                             sandbox-sentinel, settlement-guard)
-   ~/.dsh/settings.yaml                     providerek, modell-lista, keretek
+   ~/.dsh/profiles/dsh/package.json         a SAJÁT profil bundle-listája
+   ~/.dsh/profiles/dsh/cordis.patch.yml     a 10 host-plugin + standard-free default
+   ~/.dsh/profiles/dsh/cordis.yml           a boot generálja (ne szerkeszd)
+   ~/.dsh/profiles/web/cordis.patch.yml     a PLAIN FALLBACK (érintetlen)
+   ~/.dsh/cordis.patch.yml                  home patch: a standard-free
+                                            preset 0.2.2-es bundle-deklarációja
+   ~/.dsh/profiles/node_modules/            a 15 plugin symlinkje
+   ~/.dsh/settings.yaml                     providerek; az első boot importálja
+                                            (settings.yaml.imported), utána a
+                                            settings-store az igazság
+   (a régi ~/.dsh/.agent-presets/ könyvtárat a 0.2.2 már NEM olvassa)
 
  ELŐZMÉNYEK (részletesen a 5. pont)
    ~/.dsh/sessions/<munkaterület-slug>/<session-uuid>/session.v3.jsonl.zstd
@@ -115,26 +117,27 @@
    ~/.dsh/.credentials.yaml.lock           írászár (elavult: PID-ellenőrzés)
 
  NAPLÓK
-   ~/.dsh/dsh-web/harness.log               a motor naplója + a TOKEN URL
-   ~/.dsh/dsh-web/harness.err.log           motor-hibák
-   ~/.dsh/dsh-web/dsh-web.log, .pid         indító napló + PID
+   ~/.local/state/dsh-linux/harness.log     a motor naplója + a TOKEN URL
+   ~/.local/state/dsh-linux/shell.log       a tálca/shell naplója
+   ~/.local/state/dsh-linux/harness.err.log motor-hibák (ha van)
    ~/.dsh/model-pin.log                     model-pin döntések
    ~/.dsh/rule-guard.log                    szabály-őr döntések
    ~/.dsh/sandbox-sentinel.log              sandbox-hiba osztályok
    ~/.dsh/settlement-guard.log              elnyelt lezárási közlések
 
- ÜZEMELTETÉSI ÁLLAPOT (a repóban, gitignore-olt)
-   <repó>/state/harness.url                friss token URL (tálca írja)
-   <repó>/state/harness.pid, runs.json      PID és futó jobok
-   <repó>/state/panel-layout.json           panel-elrendezés
-   <repó>/state/harness-memory.jsonl        heap-telemetria (heap-guard)
+ ÜZEMELTETÉSI ÁLLAPOT (per-OS)
+   Linux:  ~/.local/state/dsh-linux/  (DSH_STATE_DIR; a shell adja a motornak)
+     harness.url, harness.pid, panel-layout.json, harness-memory.jsonl,
+     runs.json, terminal-*.json, approvals.json
+   Windows: <repó>/state/  — a Linux ezt NEM használja (WebView2/browser-profilok)
 
  SZOLGÁLTATÁSOK
+   tálca/shell:        ~/.local/bin/dsh-shell            (KDE autostart)
    proxy (delegálás):  <repó>/providers/proxy.mjs       127.0.0.1:4123
    konfig:             <repó>/providers/config.json     route-láncok
    robot panel:        <repó>/bot/panel/server.mjs      127.0.0.1:4180
-   web UI:             127.0.0.1:3080 (a port a profil webserver-sorában van;
-                       `dsh --dump-config | grep -A3 webserver`)
+   web UI:             127.0.0.1:3080 (a tálca a 3080-at használja; ha foglalt,
+                       a következő szabad portot választja — harness.url)
 
 --------------------------------------------------------------------------------
  4. BEJELENTKEZÉS / AZONOSÍTÁS — milyen mód van

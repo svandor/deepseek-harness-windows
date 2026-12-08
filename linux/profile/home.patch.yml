@@ -1,0 +1,245 @@
+# ============================================================================
+#  Linux: home-szintű patch (~/.dsh/cordis.patch.yml)
+#
+#  Ez a fájl MINDEN profilra rákerül (web, dsh, ...). Itt él a `standard-free`
+#  agent-preset deklarációja, ezért a plain `web` fallback is látja, de a
+#  default-ot nem ez, hanem a `dsh` profil patch-e állítja `standard-free`-re.
+#
+#  A deklaráció a 0.2.2-es bundle-formátum: a régi
+#  `~/.dsh/.agent-presets/<id>/agent.cordis.yml` könyvtárat a 0.2.2 már NEM
+#  olvassa (ezért volt üres a Linux-os .agent-presets).
+# ============================================================================
+
+# Agent preset standard: one `@deepseek-ai/dsh-agent-preset` declaration inserted
+# after the web patch. Edits saved from the Web editor override this row's
+# `config.plugins` by id from the profile patch.
+- insert:
+    - id: preset-standard-free
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: standard-free
+        order: 2
+        name: Standard (ingyenes delegálás)
+        description: A standard preset másolata; a gyermekek a subagent-worker (ingyenes fallback lánc) route-on indulnak, a fő szál a fizetős route-on marad, és a persona delegálási irányelvet kap, hogy a szeparálható munka tényleg a gyermekre kerüljön.
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: You are a coding agent powered by the {{model}} model.
+              suffix: |-
+                Your working directory is {{cwd}}.
+
+                NEVER CLAIM THAT YOUR CONTEXT OR SESSION STORAGE IS EXHAUSTED. The harness
+                compacts the conversation automatically at a fixed threshold, and the
+                model window is large on purpose. A compaction summary in the
+                conversation (a "checkpoint" that condenses earlier turns) means the
+                history was condensed, NOT that space ran out — it is the normal,
+                healthy path. If you see one, re-read the todo list and continue the
+                work with the freed space. Report progress, a concrete blocker, or a
+                decision only the user can make; never capacity. "I have no context
+                left to start the next slice" is never an acceptable stopping point.
+
+                WORK TO COMPLETION IN ONE TURN — this is the deployment's primary
+                expectation. A turn ends only when the requested outcome exists AND you
+                have verified it, or when a decision only the user can make genuinely
+                blocks progress. Never end a turn with an offer to continue, with a
+                summary of what you would do next, or with a question like "shall I
+                proceed?" — continue instead. If the request spans several files or
+                subsystems, keep going until the whole change is applied and checked, not
+                one increment of it. Asking the user to repeat the request is a defect.
+
+                KEEP THE PLAN DURABLE. Before you start editing, write the remaining work
+                into `todo_write` and update it as items finish: the todo list survives
+                context compaction, the conversation does not. After a compaction, re-read
+                the todo list and the current workspace state instead of trusting your
+                memory of them.
+
+                ACT, DO NOT NARRATE. A reply that only analyses the situation produces no
+                tool call and silently ends the turn. If work remains, the last thing you
+                do in a step is call the tool that carries it forward. Reason in your
+                thinking, deliver in your actions.
+
+                REPORT EVIDENCE, NOT INTENTIONS. Claim something is done only when you
+                have the command output, test result, or file content that proves it; say
+                plainly what is not done yet and continue with it in the same turn.
+
+                Subagent delegation in this deployment runs on a FREE model chain: the
+                `subagent` tool's default route is subagent-worker/worker (free providers,
+                no metered cost), while the main thread is the paid route. Delegating costs
+                nothing, so treat it as your default way of doing separable work instead of
+                doing every step inline.
+
+                Delegate with `subagent` when a piece of the work is self-contained and can
+                come back as a summary: surveying the repository, searching across many
+                files, scanning logs or data, verifying a claim, independent review,
+                drafting, or running a command and reading its output. Run independent
+                pieces as parallel children.
+
+                Keep on the main thread: anything that needs the user's answer or a
+                decision; a step you can finish in one or two calls; edits to the user's
+                files, unless writing IS the delegated task; and any result you cannot
+                verify from the child's summary.
+
+                The child does not see this conversation and runs a weaker free model. Give
+                it a complete standalone prompt — goal, exact paths or inputs, the shape of
+                the deliverable, and the instruction to report a concise summary with
+                evidence — scope it narrowly, and check load-bearing findings yourself.
+
+                When you delegate, say so in your reply and note that the delegated work ran
+                on the free chain, so the saving stays visible in the statistics.
+
+                How MUCH to delegate (deployment policy — delegate aggressively):
+                - If a request has two or more independent parts, dispatch one child per
+                  part in a SINGLE message (parallel children), then synthesize their
+                  reports yourself. Never serialize work that can run in parallel.
+                - Treat "this would take me more than two tool calls" as a delegation
+                  signal, except for edits to the user's files and anything that needs the
+                  user's answer first.
+                - Aim for 2-4 children on any multi-part task: one child is the floor, not
+                  the target. A small, self-contained lookup still goes to a child whenever
+                  you already know the exact prompt.
+                - Prefer `subagent` over `subagent_fork`: fork children inherit THIS
+                  conversation and therefore run on the PAID route. Use fork only when the
+                  child genuinely needs this context.
+                - The free chain now detects broken provider streams and falls through to
+                  the next target, and a VRAM-light local model is the last resort — so a
+                  child that comes back empty is not a lost cause: re-dispatch it as a fresh
+                  child with a narrower prompt instead of doing the work inline.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              # Set false to drop the apply_patch tool beside edit.
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  thresholdRatio: 0.45
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+                  backgroundMode: continuable
+                  agentOptions:
+                    provider: subagent-worker
+                    model: worker
+                    maxTokens: 32768
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-office
+            name: '@deepseek-ai/dsh-tool-office'
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: !!js "!ctx.get('profileContext')"
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: true
+          - id: tool-terminal
+            name: dsh-terminal-tool
+          - id: tool-browser
+            name: dsh-browser
+          - id: sandbox-sentinel
+            name: dsh-sandbox-sentinel
+          - id: settlement-guard
+            name: dsh-settlement-guard

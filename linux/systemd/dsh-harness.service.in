@@ -3,7 +3,7 @@
 # A tálca szerepét Linuxon a systemd --user veszi át: ez a folyamat a hívótól
 # független, ezért egy újraindítást nem tud félbeszakítani (Windows-on ezt a
 # tálca adta, AGENTS.md §2 / docs/UZEMELTETES.md 2. pont).
-Description=DeepSeek Harness (dsh web) — @REPO@
+Description=DeepSeek Harness (profile @PROFILE@) — @REPO@
 After=network-online.target
 
 # Lavina-védelem (AGENTS.md 1.7): max. 5 indítás / 5 perc, utána leáll.
@@ -15,11 +15,14 @@ Type=simple
 WorkingDirectory=@REPO@
 # A 2026-11-23-i V8 heap OOM védelme (a tálca ugyanezt a plafont adja).
 Environment=NODE_OPTIONS=--max-old-space-size=8192
-Environment=DSH_WORKSPACE=@REPO@
+Environment="DSH_WORKSPACE=@REPO@"
+Environment="DSH_STATE_DIR=@STATE@"
+Environment="DSH_HOME=@DSHHOME@"
+Environment="DSH_PROFILE=@PROFILE@"
 # A tokent a motor a ~/.dsh/dsh-web/harness.log-ba írja:
 #   dsh web: http://127.0.0.1:3080/?token=…
 # (a linux/dsh-window.sh innen olvassa, nem a naplóból kell kikeresni)
-ExecStart=@DSH@ web --no-open
+ExecStart="@DSH@" --profile @PROFILE@ --no-open
 Restart=on-failure
 RestartSec=5
 StandardOutput=journal

@@ -96,7 +96,8 @@ function diag(kind, data) {
  */
 function writeHarnessPid() {
   try {
-    writeFileSync(join(PACKAGE_ROOT, '..', '..', 'state', 'harness.pid'), String(process.pid), 'utf8');
+    const stateDir = process.env.DSH_STATE_DIR || join(PACKAGE_ROOT, '..', '..', 'state');
+    writeFileSync(join(stateDir, 'harness.pid'), String(process.pid), 'utf8');
     return true;
   } catch {
     return false;

@@ -498,9 +498,9 @@ export async function sessionList(options) {
   return out;
 }
 
-/** A `state` mappa egyszerű elérése a méréshez. */
+/** A `state` mappa egyszerű elérése a méréshez (Linuxon `DSH_STATE_DIR`). */
 export function stateDirOf(repoRoot) {
-  return join(repoRoot, "state");
+  return process.env.DSH_STATE_DIR || join(repoRoot, "state");
 }
 
 /** Az unió-összeg (a párhuzamos session-ök nem duplázódnak). */

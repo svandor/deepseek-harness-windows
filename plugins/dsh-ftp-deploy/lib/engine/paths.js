@@ -6,11 +6,15 @@
  * titkosított jelszavak soha nem kerülnek a repóba (a repó nyilvános).
  */
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
-/** A munkaterület `state\` mappájához tartozó összes FTP-útvonal. */
+/**
+ * A munkaterület `state\` mappájához tartozó összes FTP-útvonal. Linuxon a
+ * shell `DSH_STATE_DIR`-t ad, ezért a titkok/naplók nem a Windows-os state-be
+ * kerülnek; enélkül marad a repó `state\`-je.
+ */
 export function ftpPaths(repoRoot) {
-  const stateDir = join(repoRoot, "state");
+  const stateDir = process.env.DSH_STATE_DIR ? resolve(process.env.DSH_STATE_DIR) : join(repoRoot, "state");
   const secretsDir = join(stateDir, "ftp-secrets");
   const backupsDir = join(stateDir, "ftp-backups");
   return {

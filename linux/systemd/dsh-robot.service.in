@@ -10,7 +10,9 @@ StartLimitBurst=10
 [Service]
 Type=simple
 WorkingDirectory=@REPO@/bot
-ExecStart=@NODE@ @REPO@/bot/panel/server.mjs
+ExecStart="@NODE@" "@REPO@/bot/panel/server.mjs"
+Environment="DSH_STATE_DIR=@STATE@"
+Environment="DSH_HOME=@DSHHOME@"
 Restart=always
 RestartSec=10
 StandardOutput=journal

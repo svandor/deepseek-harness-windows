@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
-const STATE_DIR = join(PACKAGE_ROOT, "..", "..", "state");
+const STATE_DIR = process.env.DSH_STATE_DIR || join(PACKAGE_ROOT, "..", "..", "state");
 const LOG_FILE = join(STATE_DIR, "restart.log");
 const SERVER_LOG = join(STATE_DIR, "restart-harness.log");
 const SERVER_ERR = join(STATE_DIR, "restart-harness.err.log");
@@ -62,6 +62,25 @@ function sleep(ms) {
 }
 
 function listeners() {
+  // POSIX: `ss -ltnp` a listenert és a PID-et is megadja (a `netstat -ano` a
+  // Windows alak). A `Get-NetTCPConnection` itt sem használható (CIM-függés).
+  if (process.platform !== "win32") {
+    return new Promise((resolve) => {
+      const ss = spawn("ss", ["-ltnp"], { stdio: ["ignore", "pipe", "ignore"] });
+      let out = "";
+      ss.stdout.on("data", (chunk) => { out += chunk; });
+      ss.on("error", () => resolve([]));
+      ss.on("close", () => {
+        const pids = [];
+        for (const line of out.split(/\r?\n/u)) {
+          if (!new RegExp(`:${port}\\s`, "u").test(line)) continue;
+          const match = line.match(/pid=(\d+)/u);
+          if (match) pids.push(Number(match[1]));
+        }
+        resolve([...new Set(pids)]);
+      });
+    });
+  }
   // `netstat -ano` és NEM `Get-NetTCPConnection`: a cmdlet a WMI/CIM-en megy át,
   // ami elérhetetlen lehet (álló szolgáltatás, korlátozott munkamenet) — és akkor
   // CSENDBEN üres listát ad, ezért a port szabadnak látszana, a friss szerver
@@ -91,6 +110,23 @@ function listeners() {
 function killPids(pids) {
   return new Promise((resolve) => {
     if (pids.length === 0) { resolve(); return; }
+    if (process.platform !== "win32") {
+      // Előbb szabályos SIGTERM (a harness kiírja a session-állapotot), majd
+      // 1,5 s után a maradék SIGKILL. Csak a porton figyelő PID-ekre.
+      for (const pid of pids) {
+        try { process.kill(pid, "SIGTERM"); } catch { /* már halott */ }
+      }
+      setTimeout(() => {
+        for (const pid of pids) {
+          try {
+            process.kill(pid, 0);
+            process.kill(pid, "SIGKILL");
+          } catch { /* már halott */ }
+        }
+        resolve();
+      }, 1500);
+      return;
+    }
     const ps = spawn("powershell.exe", [
       "-NoProfile", "-Command",
       `${pids.map((pid) => `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue`).join("; ")}`
@@ -127,7 +163,13 @@ function startServer() {
   // plafont mutatott 8384 helyett (MÉRVE: 2026-11-29 08:55-i boot,
   // state\harness-memory.jsonl), azaz a heap-védelem minden ⚙-újraindítás után
   // NÉMÁN kikapcsolt. A Node a flaget a szkript ELŐTT várja, ezért itt a helye.
-  const child = spawn(process.execPath, [HARNESS_HEAP_FLAG, dshBin, "web", "--host", "127.0.0.1", "--port", String(port), "--no-open"], {
+  // Windowson a `dsh web` a régi út; Linuxon a saját (custom) profil kell, mert
+  // a plain `web` a fallback. A profilt a shell `DSH_PROFILE`-ja adja.
+  const profile = process.env.DSH_PROFILE || "web";
+  const appArgs = process.platform === "win32"
+    ? ["web", "--host", "127.0.0.1", "--port", String(port), "--no-open"]
+    : ["--profile", profile, "--host", "127.0.0.1", "--port", String(port), "--no-open"];
+  const child = spawn(process.execPath, [HARNESS_HEAP_FLAG, dshBin, ...appArgs], {
     detached: true,
     stdio: ["ignore", outFd, errFd],
     windowsHide: true,

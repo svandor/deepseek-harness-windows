@@ -19,7 +19,7 @@
  * leállásakor törlődik.
  */
 import { appendFileSync, mkdirSync, statSync, truncateSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getHeapStatistics } from 'node:v8';
 import {
@@ -39,8 +39,12 @@ const name = 'dsh-heap-guard';
 /** Nincs kötelező szolgáltatás. */
 const inject = [];
 
-/** A napló a repó `state\` mappájában (a plugin a repóban él). */
-const MEMORY_FILE = fileURLToPath(new URL('../../../state/harness-memory.jsonl', import.meta.url));
+/**
+ * A napló helye. Linuxon a shell `DSH_STATE_DIR`-t ad (per-OS állapot), hogy a
+ * Windows-os `state\` ne keveredjen a Linuxéval; enélkül marad a repó `state\`.
+ */
+const STATE_DIR = process.env.DSH_STATE_DIR ? resolve(process.env.DSH_STATE_DIR) : fileURLToPath(new URL('../../../state', import.meta.url));
+const MEMORY_FILE = join(STATE_DIR, 'harness-memory.jsonl');
 
 /** Biztonságos naplózás a harness loggerébe. */
 function logLine(ctx, level, message) {

@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=DeepSeek Harness
-Name[hu]=DeepSeek Harness
-Comment=Open the DeepSeek Harness window (Chromium app mode)
-Comment[hu]=A DeepSeek Harness ablaka (Chromium app mód)
-Exec=@REPO@/linux/dsh-window.sh
-Icon=utilities-terminal
+Name=DeepSeek Harness — browser fallback
+Name[hu]=DeepSeek Harness — böngészős fallback
+Comment=Open the plain DSH fallback window (Chromium app mode)
+Comment[hu]=A plain DSH fallback ablaka (Chromium app mód)
+Exec="@REPO@/linux/dsh-window.sh"
+Icon=@REPO@/assets/dsh.ico
 Terminal=false
 Categories=Development;Utility;
 StartupWMClass=DeepSeekHarness

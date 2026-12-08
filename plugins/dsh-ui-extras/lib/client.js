@@ -11319,7 +11319,7 @@ var OPENROUTER_ROUTE = "/ui-extras/openrouter";
     safeRun("auto live target overlay", function () { startAutoTargetOverlay(ctx); });
     safeRun("composer probe", installComposerProbe);
     }
-    var inject = ["slots", "locale", "theme", "sessions", "workspaces", "settingsScope", "sidebarRightTabs", "sidebarRight"];
+    var inject = ["slots", "locale", "theme", "sessions", "workspaces", "sidebarRightTabs", "sidebarRight"];
 
     exports.StatsBar = StatsBar;
     exports.CornerControls = CornerControls;

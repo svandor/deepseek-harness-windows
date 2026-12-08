@@ -543,6 +543,12 @@ try {
 const hostModule = await import('../plugins/dsh-ui-extras/lib/index.js');
 if (typeof hostModule.killRun !== 'function') {
   fail('the host does not export killRun, so the process-tree stop cannot be verified');
+} else if (process.platform !== 'win32') {
+  // A terminál process-tree próba powershell.exe-t és CIM-et használ; Linuxon a
+  // panel /bin/sh-t indít és folyamatcsoportot lő, ezt a panel saját tesztjei
+  // fedik. A Windows-specifikus próbát itt kihagyjuk, hogy a check Linuxon is
+  // lefusson (a régi verzió ENOENT-tel halt el).
+  ok('terminal process-tree: Windows-specifikus próba kihagyva Linuxon (/bin/sh + process-group út)');
 } else {
   const { spawn: spawnChild, spawnSync: spawnSyncHost } = await import('node:child_process');
   const { mkdtempSync: mkTmp, readFileSync: readF, writeFileSync: writeF, rmSync: rmT, existsSync: existsT } = await import('node:fs');

@@ -1,0 +1,82 @@
+# ============================================================================
+#  Linux: a SAJÁT DSH profil patch-e (profile: dsh)
+#
+#  Ezt a `~/.dsh/profiles/dsh/cordis.patch.yml` alá telepíti az `install.sh`.
+#  A plain `web` profil érintetlen marad: ez a fallback (`dsh web`).
+#
+#  A `standard-free` preset DEKLARÁCIÓJA nem itt van, hanem a home-szintű
+#  `~/.dsh/cordis.patch.yml`-ban (linux/profile/home.patch.yml): így minden
+#  profilban elérhető, de csak ez a profil állítja be alapértelmezettnek.
+#
+#  A Windows-os változattól eltér:
+#    - a `tool-subagent` és a `compaction-basic` beállítás a PRESETBEN él
+#      (0.2.2-ben ezek agent-síkon vannak, nem a host patch-ben),
+#    - a `devadmin` Linuxon le van tiltva (caddy/php-fpm nélkül nincs értelme),
+#    - a helyi Ollama lánc visszakapcsolása külön dokumentum:
+#      providers/settings.ollama-local-disabled.yaml (4 hely).
+# ============================================================================
+
+# ── a preset alapértelmezése ebben a profilban ─────────────────────────
+# A deklaráció a home patch-ben van; itt csak a default-ot állítjuk.
+- id: agent-preset-registry
+  config:
+    default: standard-free
+
+# ── magyar felület és panelek (dsh-ui-extras) ──────────────────────────
+- insert:
+    - id: ui-extras
+      name: dsh-ui-extras
+
+# ── robot panel (dsh-hazi-robot) ───────────────────────────────────────
+- insert:
+    - id: hazi-robot
+      name: dsh-hazi-robot
+
+# ── folyamat-őr (dsh-process-guard) ────────────────────────────────────
+# Perzisztens folyamat-ledger + induláskori reconciláció (Linuxon /proc alapú
+# azonosítás; a Windows-os CIM/taskkill utat a plugin platform szerint választja).
+- insert:
+    - id: process-guard
+      name: dsh-process-guard
+
+# ── megszakadt kör folytatása boot után ────────────────────────────────
+# Kikapcsolás: state/no-auto-continue vagy DSH_NO_AUTO_CONTINUE=1
+- insert:
+    - id: session-auto-continue
+      name: dsh-session-auto-continue
+
+# ── dev-környezet admin felület (/devadmin/) ───────────────────────────
+# Linuxon nincs PowerShell/cscript/php.exe; a caddy+php-fpm változat még nem
+# kész, ezért itt nem mountol. A Windows-os profilban változatlanul él.
+- insert:
+    - id: devadmin
+      name: dsh-devadmin
+      disabled: !!js process.platform !== 'win32'
+
+# ── FTP deploy (/ftp/*) ────────────────────────────────────────────────
+- insert:
+    - id: ftp
+      name: dsh-ftp-deploy
+
+# ── fejlesztési költségelszámolás (/koltseg/*) ─────────────────────────
+- insert:
+    - id: koltseg
+      name: dsh-koltseg
+
+# ── projekt-szabály őr (tool-hívás ELŐTT blokkol) ──────────────────────
+# Szabályok: plugins/dsh-rule-guard/policy.json (hot-reload)
+- insert:
+    - id: rule-guard
+      name: dsh-rule-guard
+
+# ── alapértelmezett modell rögzítése (dsh-model-pin) ───────────────────
+# Rögzítés: plugins/dsh-model-pin/pin.json (hot-reload, enabled=false kikapcsol)
+- insert:
+    - id: model-pin
+      name: dsh-model-pin
+
+# ── memória-telemetria (dsh-heap-guard) ────────────────────────────────
+# 5 percenként state/harness-memory.jsonl; WARN 75% / 90% fölött.
+- insert:
+    - id: heap-guard
+      name: dsh-heap-guard

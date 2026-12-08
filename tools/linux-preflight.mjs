@@ -21,9 +21,10 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir, platform as osPlatform, release as osRelease, arch as osArch } from "node:os";
 import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const argv = process.argv.slice(2);
 const asJson = argv.includes("--json");
@@ -156,8 +157,8 @@ add(
 // 7. Chromium / Chrome (browser tool + panelek; Windows-on WebView2/Edge volt)
 // ─────────────────────────────────────────────────────────────────────────────
 {
-  const candidates = ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome"];
-  const absolute = ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome", "/snap/bin/chromium", "/usr/bin/brave-browser"];
+  const candidates = ["helium", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome", "brave-browser"];
+  const absolute = ["/usr/bin/helium", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome", "/snap/bin/chromium", "/usr/bin/brave-browser", "/opt/helium/helium"];
   let found = null;
   for (const name of candidates) {
     const hit = which(name);
@@ -167,8 +168,8 @@ add(
     }
   }
   if (!found) found = absolute.find((path) => existsSync(path)) ?? null;
-  add("chromium", "Chromium / Chrome", found ? "ok" : "fail", found ?? "nem található", true,
-    "A `browser` tool és a panelek ezt használják (Edge/WebView2 helyett): apt install chromium.");
+  add("chromium", "Chromium / Chrome / Helium", found ? "ok" : "fail", found ?? "nem található", true,
+    "A `browser` tool és a panelek ezt használják (Edge/WebView2 helyett): apt/dnf install chromium, vagy Helium.");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -178,9 +179,66 @@ add(
   const systemctlPath = which("systemctl");
   const probe = systemctlPath ? run(systemctlPath, ["--user", "show-environment"]) : null;
   const userOk = Boolean(systemctlPath) && (probe?.status ?? 1) === 0;
-  add("systemd", "systemd --user", userOk ? "ok" : systemctlPath ? "warn" : "fail",
-    systemctlPath ? (userOk ? "elérhető" : "systemctl van, de a --user bus nem válaszol") : "nincs systemctl", true,
-    "Linuxon a tálca/boot-őr szerepét a systemd --user veszi át (Restart=on-failure, timerek).");
+  let sandboxed = false;
+  try {
+    sandboxed = readFileSync("/proc/1/comm", "utf8").trim() === "bwrap";
+  } catch {
+    /* nem Linux / nincs proc */
+  }
+  if (!userOk && sandboxed) {
+    add("systemd", "systemd --user", "info",
+      "a DSH bash-sandboxából nem mérhető (PID-namespace); Konsole-ból ellenőrizd", false,
+      "Konsole: systemctl --user status — a Plasma alatt működnie kell.");
+  } else {
+    add("systemd", "systemd --user", userOk ? "ok" : systemctlPath ? "warn" : "fail",
+      systemctlPath ? (userOk ? "elérhető" : "systemctl van, de a --user bus nem válaszol") : "nincs systemctl", true,
+      "Linuxon a tálca/boot-őr szerepét a systemd --user veszi át (Restart=on-failure, timerek).");
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 8b. A Linux shell (2×3 + tálca) és a saját profil
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const python = which("python3");
+  const probe = python ? run(python, ["-c", "import PySide6, PySide6.QtWebEngineWidgets; print(PySide6.__version__)"]) : null;
+  const ok = Boolean(python) && (probe?.status ?? 1) === 0;
+  add("pyside6", "PySide6 + QtWebEngine (2×3 shell)", ok ? "ok" : "warn",
+    ok ? `PySide6 ${firstLine(probe?.text) || "?"}` : "nincs (a shell nem indul)", false,
+    "Nobara/Fedora: sudo dnf install python3-pyside6 qt6-qtwebengine");
+
+  const home = process.env.DSH_HOME ?? join(homedir(), ".dsh");
+  const configHome = process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
+  // A 0.2.2 az első booton importálja a settings.yaml-t, és
+  // settings.yaml.imported névre nevezi át; utána a settings-store az igazság.
+  const settingsPresent = existsSync(join(home, "settings.yaml")) || existsSync(join(home, "settings.yaml.imported"));
+  const items = [
+    ["dsh profil", join(home, "profiles", "dsh", "cordis.patch.yml")],
+    ["home patch", join(home, "cordis.patch.yml")],
+    ...(settingsPresent ? [] : [["settings.yaml", join(home, "settings.yaml")]]),
+    ["shell wrapper", join(homedir(), ".local", "bin", "dsh-shell")],
+    ["autostart", join(configHome, "autostart", "dsh-shell.desktop")],
+  ];
+  const missing = items.filter(([, path]) => !existsSync(path)).map(([name]) => name);
+  add("install", "Linux install (dsh profil + shell)", missing.length === 0 ? "ok" : "warn",
+    missing.length === 0 ? "kész" : `hiányzik: ${missing.join(", ")}`, false,
+    "Futtasd: bash install.sh --systemd");
+}
+
+{
+  const dshBin = which("dsh");
+  const expectedFile = fileURLToPath(new URL("../linux/engine-version.txt", import.meta.url));
+  let expected = "";
+  try {
+    expected = readFileSync(expectedFile, "utf8").trim();
+  } catch {
+    /* nincs pin */
+  }
+  const actual = dshBin ? firstLine(run(dshBin, ["--version"])?.text) : "";
+  const ok = expected.length === 0 || actual.startsWith(expected);
+  add("engine", "DSH engine verzió", ok ? "ok" : "warn",
+    `telepített: ${actual || "?"}; elvárt: ${expected || "?"}`, false,
+    "A repó ezzel a motorral készült; eltérésnél a pluginok viselkedése más lehet.");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

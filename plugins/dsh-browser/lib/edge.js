@@ -10,11 +10,12 @@
  * `--headless=new` + `windowsHide: true` + `stdio: "ignore"`.
  */
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { createServer } from "node:net";
+import { delimiter, join } from "node:path";
 
-/** A telepített böngészők jelölt helyei (Edge az elsődleges ezen a gépen). */
-const CANDIDATES = [
+/** A telepített böngészők jelölt helyei (Edge az elsődleges Windowson). */
+const WINDOWS_CANDIDATES = [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -22,11 +23,52 @@ const CANDIDATES = [
 ];
 
 /**
+ * Linux-jelöltek: a Helium (Chromium 156) ezen a gépen `/usr/bin/helium`, de a
+ * szokásos Chromium/Chrome nevek is mennek. A `PATH`-ot is átnézzük, hogy ne
+ * kelljen minden disztribúció összes útját felsorolni.
+ */
+const LINUX_CANDIDATES = [
+  "/usr/bin/helium",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/brave-browser",
+  "/opt/helium/helium"
+];
+const LINUX_NAMES = ["helium", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave-browser"];
+
+/**
+ * Egy parancs feloldása a PATH-ból (fájl, nem könyvtár).
+ * @param {string} name
+ * @returns {string|null}
+ */
+function which(name) {
+  for (const dir of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
+    const candidate = join(dir, name);
+    try {
+      if (statSync(candidate).isFile()) return candidate;
+    } catch {
+      /* nincs ilyen */
+    }
+  }
+  return null;
+}
+
+/**
  * Az első létező böngésző futtatható fájlja.
  * @returns {string|null}
  */
 export function findBrowser() {
-  return CANDIDATES.find((path) => existsSync(path)) ?? null;
+  if (process.platform === "win32") return WINDOWS_CANDIDATES.find((path) => existsSync(path)) ?? null;
+  for (const path of LINUX_CANDIDATES) {
+    if (existsSync(path)) return path;
+  }
+  for (const name of LINUX_NAMES) {
+    const hit = which(name);
+    if (hit !== null) return hit;
+  }
+  return null;
 }
 
 /**
@@ -68,7 +110,13 @@ export function launch(options) {
     ...(options.args ?? []),
     "about:blank"
   ];
-  return spawn(options.exe, args, { windowsHide: true, stdio: "ignore", detached: false });
+  return spawn(options.exe, args, {
+    windowsHide: true,
+    stdio: "ignore",
+    // POSIX: saját process group, hogy a `stop` a renderelőket is elvigye
+    // (Windowson ezt a `taskkill /T` teszi).
+    detached: process.platform !== "win32"
+  });
 }
 
 /**
@@ -137,6 +185,34 @@ export async function stop(child) {
   const pid = child.pid;
   if (typeof pid !== "number") return;
   if (child.exitCode !== null || child.signalCode !== null) return;
+
+  // POSIX: a `launch` detached csoportot indít, ezért a negatív PID a teljes
+  // Chromium-fát viszi (renderelők, GPU, utility). Előbb SIGTERM, hogy a
+  // tartós profil kiíródjon, csak utána SIGKILL.
+  if (process.platform !== "win32") {
+    /** @param {NodeJS.Signals} signal */
+    const signalGroup = (signal) => {
+      try {
+        process.kill(-pid, signal);
+        return true;
+      } catch {
+        try {
+          child.kill(signal);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+    };
+    signalGroup("SIGTERM");
+    const deadline = Date.now() + 5000;
+    while (child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (child.exitCode === null && child.signalCode === null) signalGroup("SIGKILL");
+    return;
+  }
+
   await new Promise((resolve) => {
     const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
     const timer = setTimeout(() => {

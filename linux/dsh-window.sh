@@ -21,6 +21,7 @@ set -euo pipefail
 
 DSH_HOME=${DSH_HOME:-$HOME/.dsh}
 LOG="$DSH_HOME/dsh-web/harness.log"
+STATE_DIR=${DSH_STATE_DIR:-$HOME/.local/state/dsh-linux}
 DATA_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/dsh-window
 WAIT=30
 URL=""
@@ -37,6 +38,13 @@ while [ $# -gt 0 ]; do
 done
 
 read_url() {
+  # 0.2.2-n a motor a token-URL-t a stdoutra írja; a tálca/shell a
+  # $DSH_STATE_DIR/harness.url-ba menti. A régi ~/.dsh/dsh-web/harness.log
+  # csak tartalék (0.1.x).
+  if [ -f "$STATE_DIR/harness.url" ]; then
+    tr -d '\r\n' < "$STATE_DIR/harness.url" 2>/dev/null || true
+    return 0
+  fi
   [ -f "$LOG" ] || return 0
   grep -o 'http://[^ ]*' "$LOG" 2>/dev/null | tail -1 || true
 }
@@ -46,7 +54,7 @@ if [ -z "$URL" ]; then
 fi
 
 if [ -z "$URL" ]; then
-  echo "Nincs token URL a $LOG fájlban — a harness még nem indult el."
+  echo "Nincs token URL a $LOG / $STATE_DIR/harness.url fájlban — a harness még nem indult el."
   if command -v systemctl >/dev/null 2>&1; then
     echo "dsh-harness.service indítása…"
     systemctl --user start dsh-harness.service || echo "  (a unit indítása nem sikerült — kézi indítás: dsh web)"
@@ -78,7 +86,7 @@ if [ "$PRINT_ONLY" -eq 1 ]; then
   exit 0
 fi
 
-for browser in chromium chromium-browser google-chrome google-chrome-stable brave-browser; do
+for browser in helium chromium chromium-browser google-chrome google-chrome-stable brave-browser; do
   if command -v "$browser" >/dev/null 2>&1; then
     mkdir -p "$DATA_DIR"
     exec "$browser" \
